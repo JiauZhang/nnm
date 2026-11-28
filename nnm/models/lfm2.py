@@ -115,6 +115,7 @@ class Lfm2Model(nn.Module):
 
         full_attn_idxs = getattr(config, "full_attn_idxs", list(range(config.num_hidden_layers)))
         self.layer_types = ["full_attention" if i in full_attn_idxs else "conv" for i in range(config.num_hidden_layers)]
+        config.layer_types = self.layer_types
 
         self.layers = nn.ModuleList(
             [

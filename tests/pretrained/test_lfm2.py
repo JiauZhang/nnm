@@ -38,15 +38,7 @@ def test_lfm2_pretrained(require_model_path, source_repo, prompts, use_cache):
     hf_input_ids = tokenizer(prompts[0], return_tensors="pt")["input_ids"]
     nnm_input_ids = hf_input_ids.clone()
     hf_past_key_values = None
-    nnm_cache = (
-        Cache.from_layer_types(
-            nnm_model.backbone.layer_types,
-            capacity=2048,
-            state_size=getattr(nnm_model.config, "conv_L_cache", 3),
-        )
-        if use_cache
-        else None
-    )
+    nnm_cache = Cache.from_config(nnm_model.config, max_seq_length=2048) if use_cache else None
 
     for turn_idx, prompt in enumerate(prompts):
         if turn_idx > 0:

@@ -33,7 +33,7 @@ def test_training_causal_uses_no_mask(monkeypatch):
 
 
 def test_decode_with_cache_uses_no_mask(monkeypatch):
-    cache = KVCache(capacity=16)
+    cache = KVCache(max_seq_length=16)
     cache.update(torch.randn(1, 4, 5, 16), torch.randn(1, 4, 5, 16))
     query = torch.randn(1, 1, 4, 16)
 
@@ -56,7 +56,7 @@ def test_sliding_decode_uses_no_mask(monkeypatch):
 
 
 def test_chunked_prefill_builds_a_mask(monkeypatch):
-    cache = KVCache(capacity=16)
+    cache = KVCache(max_seq_length=16)
     cache.update(torch.randn(1, 4, 3, 16), torch.randn(1, 4, 3, 16))
     query = torch.randn(1, 2, 4, 16)
 

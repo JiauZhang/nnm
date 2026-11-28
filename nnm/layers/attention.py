@@ -2,7 +2,7 @@ import torch
 from torch import nn
 
 from nnm.backends.sdpa import scaled_dot_product_attention
-from nnm.cache.attention import SlidingWindowKVCache
+from nnm.cache import SlidingWindowKVCache
 from nnm.layers.attention_mask import make_causal_mask
 from nnm.layers.rope import apply_rope, apply_rope_pairwise
 
@@ -34,7 +34,7 @@ def causal_attention(
         and attn_mask is None
         and (window is None or isinstance(cache, SlidingWindowKVCache))
     )
-    training_fast_path = cache is None and attn_mask is None and window is None
+    training_fast_path = attn_mask is None and window is None and (cache is None or stored_before == 0)
 
     if training_fast_path:
         mask = None

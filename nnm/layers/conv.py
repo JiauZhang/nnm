@@ -1,8 +1,10 @@
+import math
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from nnm.layers.activation import get_activation
+from nnm.layers.mlp import MLP
 from nnm.layers.norm import LayerNorm2d
 from nnm.layers.scale import LayerScale
 
@@ -121,3 +123,59 @@ class ShortConv(nn.Module):
             conv_out = self.conv(hidden)[..., :seq_len]
 
         return self.out_proj((scale * conv_out).transpose(-1, -2).contiguous())
+
+
+class CausalConv1d(nn.Module):
+    def __init__(self, in_channels, out_channels, kernel_size, dilation=1, stride=1, groups=1, bias=True):
+        super().__init__()
+        self.conv = nn.Conv1d(
+            in_channels, out_channels, kernel_size, stride=stride, dilation=dilation, groups=groups, bias=bias
+        )
+        self.stride = stride
+        self.kernel_size = (kernel_size - 1) * dilation + 1
+        self.padding = self.kernel_size - self.stride
+
+    def extra_padding(self, length):
+        frames = (length - self.kernel_size + self.padding) / self.stride + 1
+        ideal = (math.ceil(frames) - 1) * self.stride + (self.kernel_size - self.padding)
+        return ideal - length
+
+    def forward(self, hidden):
+        hidden = F.pad(hidden, (self.padding, self.extra_padding(hidden.shape[-1])), mode="constant", value=0)
+        return self.conv(hidden).contiguous()
+
+    def apply_weight_norm(self):
+        self.conv = torch.nn.utils.parametrizations.weight_norm(self.conv)
+        return self
+
+
+class CausalConvTranspose1d(nn.Module):
+    def __init__(self, in_channels, out_channels, kernel_size, stride=1):
+        super().__init__()
+        self.conv = nn.ConvTranspose1d(in_channels, out_channels, kernel_size, stride=stride)
+        self.right_pad = int(kernel_size - stride)
+
+    def forward(self, hidden):
+        hidden = self.conv(hidden)
+        if self.right_pad > 0:
+            hidden = hidden[..., : hidden.shape[-1] - self.right_pad]
+        return hidden.contiguous()
+
+    def apply_weight_norm(self):
+        self.conv = torch.nn.utils.parametrizations.weight_norm(self.conv)
+        return self
+
+
+class CausalConvNeXtBlock(nn.Module):
+    def __init__(self, dim, kernel_size=7):
+        super().__init__()
+        self.dwconv = CausalConv1d(dim, dim, kernel_size=kernel_size, groups=dim)
+        self.norm = nn.LayerNorm(dim, eps=1e-6)
+        self.mlp = MLP(dim, 4 * dim, activation="gelu", bias=True)
+        self.layer_scale = LayerScale(dim, 1e-6)
+
+    def forward(self, hidden):
+        residual = hidden
+        hidden = self.dwconv(hidden).permute(0, 2, 1)
+        hidden = self.layer_scale(self.mlp(self.norm(hidden))).permute(0, 2, 1)
+        return residual + hidden

@@ -2,107 +2,18 @@ import math
 from functools import partial
 
 import torch
-import torch.nn.functional as F
 from torch import nn
 
+from nnm.layers.activation import SnakeBeta
 from nnm.layers.attention import RotarySelfAttention
-from nnm.layers.mlp import GatedMLP, MLP
+from nnm.layers.conv import CausalConv1d, CausalConvNeXtBlock, CausalConvTranspose1d
+from nnm.layers.mlp import GatedMLP
 from nnm.layers.norm import RMSNorm
 from nnm.layers.rope import RoPE, rotary_inv_freq
 from nnm.layers.transformer import RotaryLayerScaleBlock
-from nnm.layers.scale import LayerScale
-from nnm.layers.vq import ResidualVectorQuantization
+from nnm.layers.vocoder import VocoderUpsampleBlock
+from nnm.layers.vq import ResidualVectorQuantization, VectorQuantizer
 from nnm.pretrained import PretrainedModel
-
-
-class CausalConv(nn.Module):
-    def __init__(self, in_channels, out_channels, kernel_size, dilation=1, stride=1, groups=1):
-        super().__init__()
-        self.conv = nn.Conv1d(in_channels, out_channels, kernel_size, stride=stride, dilation=dilation, groups=groups)
-        self.stride = stride
-        self.kernel_size = (kernel_size - 1) * dilation + 1
-        self.dilation = dilation
-        self.padding = self.kernel_size - self.stride
-
-    def extra_padding(self, length):
-        frames = (length - self.kernel_size + self.padding) / self.stride + 1
-        ideal = (math.ceil(frames) - 1) * self.stride + (self.kernel_size - self.padding)
-        return ideal - length
-
-    def forward(self, hidden):
-        hidden = F.pad(hidden, (self.padding, self.extra_padding(hidden.shape[-1])), mode="constant", value=0)
-        return self.conv(hidden).contiguous()
-
-
-class CausalTransConv(nn.Module):
-    def __init__(self, in_channels, out_channels, kernel_size, stride=1):
-        super().__init__()
-        self.conv = nn.ConvTranspose1d(in_channels, out_channels, kernel_size, stride=stride)
-        self.right_pad = int(kernel_size - stride)
-
-    def forward(self, hidden):
-        hidden = self.conv(hidden)
-        if self.right_pad > 0:
-            hidden = hidden[..., : hidden.shape[-1] - self.right_pad]
-        return hidden.contiguous()
-
-
-class ConvNeXtBlock(nn.Module):
-    def __init__(self, dim):
-        super().__init__()
-        self.dwconv = CausalConv(dim, dim, kernel_size=7, groups=dim)
-        self.norm = nn.LayerNorm(dim, eps=1e-6)
-        self.mlp = MLP(dim, 4 * dim, activation="gelu", bias=True)
-        self.layer_scale = LayerScale(dim, 1e-6)
-
-    def forward(self, hidden):
-        residual = hidden
-        hidden = self.dwconv(hidden).permute(0, 2, 1)
-        hidden = self.layer_scale(self.mlp(self.norm(hidden))).permute(0, 2, 1)
-        return residual + hidden
-
-
-class SnakeBeta(nn.Module):
-    def __init__(self, channels):
-        super().__init__()
-        self.alpha = nn.Parameter(torch.zeros(channels))
-        self.beta = nn.Parameter(torch.zeros(channels))
-
-    def forward(self, hidden):
-        alpha = torch.exp(self.alpha.unsqueeze(0).unsqueeze(-1))
-        beta = torch.exp(self.beta.unsqueeze(0).unsqueeze(-1))
-        return hidden + (1.0 / (beta + 1e-9)) * torch.pow(torch.sin(hidden * alpha), 2)
-
-
-class DecoderResidualUnit(nn.Module):
-    def __init__(self, dim, dilation=1):
-        super().__init__()
-        self.act1 = SnakeBeta(dim)
-        self.conv1 = CausalConv(dim, dim, kernel_size=7, dilation=dilation)
-        self.act2 = SnakeBeta(dim)
-        self.conv2 = CausalConv(dim, dim, kernel_size=1)
-
-    def forward(self, hidden):
-        residual = hidden
-        hidden = self.conv2(self.act2(self.conv1(self.act1(hidden))))
-        return hidden + residual
-
-
-class DecoderBlock(nn.Module):
-    def __init__(self, config, layer_index):
-        super().__init__()
-        in_dim = config.decoder_dim // 2**layer_index
-        out_dim = config.decoder_dim // 2 ** (layer_index + 1)
-        rate = config.upsample_rates[layer_index]
-        block = [SnakeBeta(in_dim), CausalTransConv(in_dim, out_dim, 2 * rate, rate)]
-        for dilation in (1, 3, 9):
-            block.append(DecoderResidualUnit(out_dim, dilation))
-        self.block = nn.ModuleList(block)
-
-    def forward(self, hidden):
-        for block in self.block:
-            hidden = block(hidden)
-        return hidden
 
 
 class CodecAttention(RotarySelfAttention):
@@ -155,10 +66,9 @@ class ResidualVectorQuantizer(nn.Module):
         super().__init__()
         self.input_proj = nn.Conv1d(input_dimension, dimension, 1, bias=False)
         self.output_proj = nn.Conv1d(dimension, output_dimension, 1, bias=False)
-        self.vq = ResidualVectorQuantization(dim=dimension, codebook_size=bins, num_quantizers=n_q)
+        self.vq = ResidualVectorQuantization([VectorQuantizer(dim=dimension, codebook_size=bins) for _ in range(n_q)])
 
     def decode(self, codes):
-        codes = codes.transpose(0, 1)
         return self.output_proj(self.vq.decode(codes))
 
 
@@ -189,21 +99,31 @@ class CodecDecoder(nn.Module):
             input_dimension=config.codebook_dim,
             output_dimension=config.codebook_dim,
         )
-        self.pre_conv = CausalConv(config.codebook_dim, config.latent_dim, kernel_size=3)
+        self.pre_conv = CausalConv1d(config.codebook_dim, config.latent_dim, kernel_size=3)
         upsample = []
         for factor in config.upsampling_ratios:
             upsample.append(
                 nn.ModuleList(
-                    [CausalTransConv(config.latent_dim, config.latent_dim, factor, factor), ConvNeXtBlock(config.latent_dim)]
+                    [
+                        CausalConvTranspose1d(config.latent_dim, config.latent_dim, factor, factor),
+                        CausalConvNeXtBlock(config.latent_dim),
+                    ]
                 )
             )
         self.upsample = nn.ModuleList(upsample)
 
-        decoder = [CausalConv(config.latent_dim, config.decoder_dim, 7)]
+        decoder = [CausalConv1d(config.latent_dim, config.decoder_dim, 7)]
         for index in range(len(config.upsample_rates)):
-            decoder.append(DecoderBlock(config, index))
+            decoder.append(
+                VocoderUpsampleBlock(
+                    config.decoder_dim // 2**index,
+                    config.decoder_dim // 2 ** (index + 1),
+                    config.upsample_rates[index],
+                    SnakeBeta,
+                )
+            )
         output_dim = config.decoder_dim // 2 ** len(config.upsample_rates)
-        decoder += [SnakeBeta(output_dim), CausalConv(output_dim, 1, 7)]
+        decoder += [SnakeBeta(output_dim), CausalConv1d(output_dim, 1, 7)]
         self.decoder = nn.ModuleList(decoder)
 
     def forward(self, codes):
