@@ -58,9 +58,9 @@ class SqueezeExcitationBlock(nn.Module):
 class SqueezeExcitationRes2NetBlock(nn.Module):
     def __init__(self, in_channels, out_channels, *, res2net_scale, se_channels, kernel_size, dilation):
         super().__init__()
-        self.tdnn1 = TimeDelayNetBlock(in_channels, out_channels, kernel_size, dilation)
+        self.tdnn1 = TimeDelayNetBlock(in_channels, out_channels, kernel_size=1, dilation=1)
         self.res2net_block = Res2NetBlock(out_channels, out_channels, res2net_scale, kernel_size, dilation)
-        self.tdnn2 = TimeDelayNetBlock(out_channels, out_channels, kernel_size, dilation)
+        self.tdnn2 = TimeDelayNetBlock(out_channels, out_channels, kernel_size=1, dilation=1)
         self.se_block = SqueezeExcitationBlock(out_channels, se_channels, out_channels)
 
     def forward(self, hidden):
