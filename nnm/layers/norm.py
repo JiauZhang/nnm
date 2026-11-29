@@ -51,4 +51,5 @@ class ZCRMSNorm(nn.Module):
         self.scale = nn.Parameter(torch.zeros(dim))
 
     def forward(self, x):
-        return (1 + self.scale) * rms_unit(x, self.eps)
+        hidden = rms_unit(x.float(), self.eps)
+        return ((1.0 + self.scale.float()) * hidden).type_as(x)
