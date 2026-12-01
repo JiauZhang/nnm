@@ -146,6 +146,7 @@ class SelfAttention(nn.Module):
         norm_layer=None,
         sliding_window=None,
         causal=True,
+        scale=None,
     ):
         super().__init__()
         self.hidden_size = hidden_size
@@ -153,7 +154,7 @@ class SelfAttention(nn.Module):
         self.num_kv_heads = num_heads if num_kv_heads is None else num_kv_heads
         self.head_dim = (hidden_size // num_heads) if head_dim is None else head_dim
         self.v_head_dim = self.head_dim if v_head_dim is None else v_head_dim
-        self.scaling = self.head_dim**-0.5
+        self.scaling = self.head_dim**-0.5 if scale is None else scale
         self.sliding_window = sliding_window
         self.causal = causal
 
