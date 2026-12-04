@@ -1,12 +1,7 @@
 import math
-from functools import partial
-
 import torch
+import torch.nn.functional as F
 from torch import nn
-
-from nnm.layers.attention import CrossAttention, SelfAttention
-from nnm.layers.mlp import MLP
-from nnm.layers.transformer import TransformerBlock
 
 
 class DetrSinePositionEmbedding(nn.Module):
@@ -60,104 +55,14 @@ def inverse_sigmoid(x, eps=1e-5):
     return torch.log(x.clamp(min=eps) / (1 - x).clamp(min=eps))
 
 
-class DetrEncoderLayer(nn.Module):
-    def __init__(self, hidden_size, num_heads, intermediate_size, dropout=0.0, norm_eps=1e-5):
+class DetrMLP(nn.Module):
+    def __init__(self, input_dim, hidden_dim, output_dim, num_layers):
         super().__init__()
-        self.block = TransformerBlock(
-            hidden_size,
-            SelfAttention(hidden_size, num_heads, dropout=dropout),
-            MLP(hidden_size, intermediate_size, "relu", dropout=dropout),
-            norm_layer=partial(nn.LayerNorm, eps=norm_eps),
-        )
+        self.num_layers = num_layers
+        hidden = [hidden_dim] * (num_layers - 1)
+        self.layers = nn.ModuleList(nn.Linear(n, k) for n, k in zip([input_dim] + hidden, hidden + [output_dim]))
 
-    def forward(self, hidden, attn_mask=None):
-        return self.block(hidden, attn_mask=attn_mask)
-
-
-class DetrEncoder(nn.Module):
-    def __init__(self, hidden_size, num_heads, num_layers, intermediate_size, dropout=0.0, norm_eps=1e-5):
-        super().__init__()
-        self.layers = nn.ModuleList(
-            DetrEncoderLayer(hidden_size, num_heads, intermediate_size, dropout, norm_eps) for _ in range(num_layers)
-        )
-
-    def forward(self, hidden, pos=None, attn_mask=None):
-        for layer in self.layers:
-            if pos is not None:
-                hidden = hidden + pos
-            hidden = layer(hidden, attn_mask)
+    def forward(self, hidden):
+        for index, layer in enumerate(self.layers):
+            hidden = F.relu(layer(hidden)) if index < self.num_layers - 1 else layer(hidden)
         return hidden
-
-
-class DetrDecoderLayer(nn.Module):
-    def __init__(self, hidden_size, num_heads, intermediate_size, dropout=0.0, norm_eps=1e-5):
-        super().__init__()
-        self.self_attn = SelfAttention(hidden_size, num_heads, dropout=dropout)
-        self.norm1 = nn.LayerNorm(hidden_size, eps=norm_eps)
-        self.cross_attn = CrossAttention(hidden_size, num_heads, dropout=dropout)
-        self.norm2 = nn.LayerNorm(hidden_size, eps=norm_eps)
-        self.mlp = MLP(hidden_size, intermediate_size, "relu", dropout=dropout)
-        self.norm3 = nn.LayerNorm(hidden_size, eps=norm_eps)
-        self.dropout = nn.Dropout(dropout)
-
-    def forward(self, hidden, memory, query_pos=None, memory_pos=None, self_attn_mask=None, cross_attn_mask=None):
-        q = hidden + query_pos if query_pos is not None else hidden
-        hidden = self.norm1(hidden + self.dropout(self.self_attn(q, q, q, attn_mask=self_attn_mask)))
-        q = hidden + query_pos if query_pos is not None else hidden
-        k = memory + memory_pos if memory_pos is not None else memory
-        hidden = self.norm2(hidden + self.dropout(self.cross_attn(q, k, k, attn_mask=cross_attn_mask)))
-        hidden = self.norm3(hidden + self.dropout(self.mlp(hidden)))
-        return hidden
-
-
-class DetrDecoder(nn.Module):
-    def __init__(
-        self,
-        hidden_size,
-        num_heads,
-        num_layers,
-        intermediate_size,
-        num_queries=100,
-        dropout=0.0,
-        norm_eps=1e-5,
-        return_intermediate=False,
-    ):
-        super().__init__()
-        self.hidden_size = hidden_size
-        self.num_queries = num_queries
-        self.return_intermediate = return_intermediate
-        self.query_embed = nn.Embedding(num_queries, hidden_size)
-        self.layers = nn.ModuleList(
-            DetrDecoderLayer(hidden_size, num_heads, intermediate_size, dropout, norm_eps) for _ in range(num_layers)
-        )
-        self.norm = nn.LayerNorm(hidden_size, eps=norm_eps)
-        self.bbox_embed = nn.Sequential(
-            nn.Linear(hidden_size, intermediate_size),
-            nn.ReLU(),
-            nn.Linear(intermediate_size, intermediate_size),
-            nn.ReLU(),
-            nn.Linear(intermediate_size, 4),
-        )
-
-    def forward(self, memory, memory_pos=None, attn_mask=None, cross_attn_mask=None):
-        batch = memory.shape[0]
-        query = self.query_embed.weight.unsqueeze(0).expand(batch, -1, -1)
-        reference = inverse_sigmoid(self.bbox_embed(self.norm(query)).sigmoid())
-
-        intermediate = []
-        for layer in self.layers:
-            query = layer(
-                query,
-                memory,
-                query_pos=self.query_embed.weight,
-                memory_pos=memory_pos,
-                self_attn_mask=attn_mask,
-                cross_attn_mask=cross_attn_mask,
-            )
-            if self.return_intermediate:
-                intermediate.append(self.norm(query))
-
-        output = self.norm(query)
-        if self.return_intermediate:
-            return torch.stack(intermediate), reference
-        return output, reference

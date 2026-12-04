@@ -48,7 +48,7 @@ class ConvNormAct(nn.Module):
         conv = nn.ConvTranspose2d if conv_transpose else nn.Conv2d
         self.conv = conv(in_channels, out_channels, kernel_size, stride, padding, groups=groups, bias=bias)
         self.bn = nn.BatchNorm2d(out_channels)
-        self.act = get_activation(activation) if act else nn.Identity()
+        self.act = get_activation(activation) if act and activation is not None else nn.Identity()
 
     def forward(self, hidden):
         return self.act(self.bn(self.conv(hidden)))

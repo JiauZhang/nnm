@@ -40,6 +40,29 @@ class RoPE(nn.Module):
         return embedding.cos() * self.scaling, embedding.sin() * self.scaling
 
 
+class MRoPE(nn.Module):
+    """Sectioned three-stream mRoPE: stream i fills a contiguous block of pair frequencies.
+
+    Distinct from qwen3_tts_talker's interleaved scheme, where stream i takes every i-th pair.
+    """
+
+    def __init__(self, head_dim, base, mrope_section):
+        super().__init__()
+        self.mrope_section = list(mrope_section)
+        self.register_buffer("inv_freq", rotary_inv_freq(head_dim, base), persistent=False)
+
+    def forward(self, position_ids):
+        streams = [stream[..., None].float() * self.inv_freq for stream in position_ids]
+        pieces = []
+        start = 0
+        for stream, size in zip(streams, self.mrope_section):
+            pieces.append(stream[..., start : start + size])
+            start += size
+        angles = torch.cat(pieces, dim=-1)
+        embedding = torch.cat([angles, angles], dim=-1)
+        return embedding.cos().unsqueeze(1), embedding.sin().unsqueeze(1)
+
+
 class FusedQKVRoPE(nn.Module):
     def __init__(self, head_dim, num_streams=3, base=10000):
         super().__init__()

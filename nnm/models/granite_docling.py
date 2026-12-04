@@ -230,8 +230,10 @@ class GraniteDoclingModel(PretrainedModel):
         self.text_tower = GraniteDoclingTextTower(config.text_config)
         self.density_router = GraniteDoclingDensityRouter(config) if config.get("density_router_hidden_size") else None
         self.image_token_id = config.image_token_id
+        self.lm_head = nn.Linear(config.text_config.hidden_size, config.text_config.vocab_size, bias=False)
+        self.lm_head.weight = self.text_tower.embed_tokens.weight
 
-    def forward(
+    def encode(
         self,
         input_ids=None,
         inputs_embeds=None,
@@ -258,17 +260,23 @@ class GraniteDoclingModel(PretrainedModel):
             deepstack_visual_embeds=deepstacks,
         )
 
-
-class GraniteDoclingForConditionalGeneration(PretrainedModel):
-    module_name = "granite_docling"
-
-    def __init__(self, config):
-        super().__init__()
-        self.config = config
-        self.model = GraniteDoclingModel(config)
-        self.lm_head = nn.Linear(config.text_config.hidden_size, config.text_config.vocab_size, bias=False)
-        self.lm_head.weight = self.model.text_tower.embed_tokens.weight
-
-    def forward(self, **kwargs):
-        hidden = self.model(**kwargs)
+    def forward(
+        self,
+        input_ids=None,
+        inputs_embeds=None,
+        pixel_values=None,
+        position_ids=None,
+        attn_mask=None,
+        cache=None,
+        fine=False,
+    ):
+        hidden = self.encode(
+            input_ids=input_ids,
+            inputs_embeds=inputs_embeds,
+            pixel_values=pixel_values,
+            position_ids=position_ids,
+            attn_mask=attn_mask,
+            cache=cache,
+            fine=fine,
+        )
         return self.lm_head(hidden) / self.config.text_config.logits_scaling

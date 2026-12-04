@@ -62,6 +62,15 @@ def apply_dtype(tensor, dtype):
     return tensor.to(dtype=dtype)
 
 
+def fill_num_batches_tracked(state_dict):
+    for key in list(state_dict):
+        if key.endswith(".running_mean"):
+            tracked = key.replace(".running_mean", ".num_batches_tracked")
+            if tracked not in state_dict:
+                state_dict[tracked] = state_dict[key].new_zeros(())
+    return state_dict
+
+
 class PretrainedModel(nn.Module):
     weight_pattern = None
     module_name = None
@@ -188,7 +197,7 @@ class PretrainedModel(nn.Module):
                 state_dict.update(file_state)
         if mapping:
             state_dict = cls._apply_mapping(state_dict, directory, mapping, config)
-        return state_dict
+        return fill_num_batches_tracked(state_dict)
 
     @classmethod
     def _resolve_weight_files(cls, directory, config, manifest, source):
@@ -263,32 +272,36 @@ class PretrainedModel(nn.Module):
         return module
 
     @classmethod
-    def _map_key_func(cls, module, config):
+    def _resolve_key_mapping(cls, module, config):
+        if module is None:
+            return lambda key, tensor: {key: tensor}
+        if hasattr(module, "map_tensor"):
+            return lambda key, tensor: module.map_tensor(key, tensor, config)
         if hasattr(module, "map_key"):
-            return lambda key: module.map_key(key, config)
+            return lambda key, tensor: {module.map_key(key, config): tensor}
 
         def map_key(key):
             mapped = module.map_state_dict({key: torch.empty(0)}, config)
             if len(mapped) != 1:
-                raise ValueError("Mapping changes tensor cardinality; low_cpu_mem_usage requires map_key")
+                raise ValueError("Mapping changes tensor cardinality; define map_tensor for low_cpu_mem_usage")
             return next(iter(mapped))
 
-        return map_key
+        return lambda key, tensor: {map_key(key): tensor}
 
     @classmethod
     def _load_state_dict_low_cpu(cls, directory, paths, mapping, config, weights, device):
         module = cls._load_mapping_module(directory, mapping) if mapping else None
-        map_key = cls._map_key_func(module, config) if module else lambda key: key
+        map_tensor = cls._resolve_key_mapping(module, config)
         state_dict = {}
         for key, value in cls._iter_tensor_items(paths):
-            target = map_key(key)
-            if target in state_dict:
-                raise ValueError(f"Duplicate mapped key: {target}")
             value = apply_dtype(value, weights.get("dtype"))
             if device.type != "cpu":
                 value = value.to(device)
-            state_dict[target] = value
-        return state_dict
+            for target, tensor in map_tensor(key, value).items():
+                if target in state_dict:
+                    raise ValueError(f"Duplicate mapped key: {target}")
+                state_dict[target] = tensor
+        return fill_num_batches_tracked(state_dict)
 
     @classmethod
     def _read_file(cls, path):
