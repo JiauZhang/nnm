@@ -36,7 +36,6 @@ class ConvNormAct(nn.Module):
         kernel_size,
         stride=1,
         groups=1,
-        act=True,
         *,
         padding=None,
         bias=False,
@@ -48,7 +47,7 @@ class ConvNormAct(nn.Module):
         conv = nn.ConvTranspose2d if conv_transpose else nn.Conv2d
         self.conv = conv(in_channels, out_channels, kernel_size, stride, padding, groups=groups, bias=bias)
         self.bn = nn.BatchNorm2d(out_channels)
-        self.act = get_activation(activation) if act and activation is not None else nn.Identity()
+        self.act = get_activation(activation) if activation is not None else nn.Identity()
 
     def forward(self, hidden):
         return self.act(self.bn(self.conv(hidden)))
@@ -58,7 +57,7 @@ class ConvFFN(nn.Module):
     def __init__(self, channels, hidden_channels, dropout=0.0, norm=True):
         super().__init__()
         self.conv = (
-            ConvNormAct(channels, channels, 7, groups=channels, act=False)
+            ConvNormAct(channels, channels, 7, groups=channels, activation=None)
             if norm
             else nn.Sequential(nn.Conv2d(channels, channels, 7, padding=3, groups=channels, bias=False))
         )

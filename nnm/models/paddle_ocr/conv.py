@@ -42,7 +42,6 @@ class PaddleConv(nn.Module):
             kernel_size,
             stride=stride,
             groups=groups,
-            act=activation is not None,
             padding=same_padding(kernel_size) if padding is None else padding,
             bias=bias,
             activation=activation,

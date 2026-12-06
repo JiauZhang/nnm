@@ -63,8 +63,8 @@ class LayoutRepVGGBlock(nn.Module):
     def __init__(self, config):
         super().__init__()
         channels = int(config.encoder_hidden_dim * config.hidden_expansion)
-        self.spatial_conv = ConvNormAct(channels, channels, 3, act=False, padding=1)
-        self.channel_conv = ConvNormAct(channels, channels, 1, act=False, padding=0)
+        self.spatial_conv = ConvNormAct(channels, channels, 3, activation=None, padding=1)
+        self.channel_conv = ConvNormAct(channels, channels, 1, activation=None, padding=0)
         self.activation = get_activation(config.activation_function)
 
     def forward(self, hidden):

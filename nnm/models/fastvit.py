@@ -33,10 +33,13 @@ class MobileOneBlock(nn.Module):
         self.se = SqueezeExcitation(out_chs, reduction=1 / 16, activation="relu", gate="sigmoid") if use_se else nn.Identity()
         self.identity = nn.BatchNorm2d(in_chs) if out_chs == in_chs and stride == 1 else None
         self.conv_kxk = nn.ModuleList(
-            [ConvNormAct(in_chs, out_chs, kernel_size, stride, groups=self.groups, act=False) for _ in range(num_conv_branches)]
+            [
+                ConvNormAct(in_chs, out_chs, kernel_size, stride, groups=self.groups, activation=None)
+                for _ in range(num_conv_branches)
+            ]
         )
         self.conv_scale = (
-            ConvNormAct(in_chs, out_chs, 1, stride, groups=self.groups, act=False)
+            ConvNormAct(in_chs, out_chs, 1, stride, groups=self.groups, activation=None)
             if kernel_size > 1 and use_scale_branch
             else None
         )
@@ -57,9 +60,9 @@ class ReparamLargeKernelConv(nn.Module):
     def __init__(self, in_chs, out_chs, kernel_size, stride, group_size, small_kernel=None, use_se=False, act_layer=None):
         super().__init__()
         self.groups = _groups(group_size, in_chs)
-        self.large_conv = ConvNormAct(in_chs, out_chs, kernel_size, stride, groups=self.groups, act=False)
+        self.large_conv = ConvNormAct(in_chs, out_chs, kernel_size, stride, groups=self.groups, activation=None)
         self.small_conv = (
-            ConvNormAct(in_chs, out_chs, small_kernel, stride, groups=self.groups, act=False)
+            ConvNormAct(in_chs, out_chs, small_kernel, stride, groups=self.groups, activation=None)
             if small_kernel is not None
             else None
         )
