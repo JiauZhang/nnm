@@ -149,10 +149,3 @@ class TestLfm3Omni:
         assert torch.allclose(embeds[masks["audio"]], audio)
         assert torch.allclose(embeds[masks["frames"]], frames)
         assert torch.allclose(embeds[~placeholders], tokens[~placeholders])
-
-    def test_checkpoint_keys_strip_the_model_prefix(self, weight_config, weight_module):
-        config = weight_config("LFM3-Omni-2B")
-        model = Lfm3OmniModel(tiny_config())
-        source = {f"model.{key}": None for key in model.state_dict()}
-        mapped = weight_module("LFM3-Omni-2B").map_state_dict(source, config)
-        assert set(mapped) == set(model.state_dict())

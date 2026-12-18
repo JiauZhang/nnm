@@ -221,8 +221,6 @@ class GraniteDoclingVisionTower(nn.Module):
 
 
 class GraniteDoclingModel(PretrainedModel):
-    module_name = "granite_docling"
-
     def __init__(self, config):
         super().__init__()
         self.config = config

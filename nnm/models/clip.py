@@ -154,6 +154,7 @@ class CLIPTextModel(nn.Module):
 
 class CLIP(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         vision_config = config.get("vision_config") or config
         text_config = config.get("text_config") or config

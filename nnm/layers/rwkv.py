@@ -6,11 +6,6 @@ INV_SQRT_E = 0.6065306597126334
 
 
 def wkv7_recurrent(r, w_log, k, v, kk, a, state):
-    """RWKV-7 generalized delta rule.
-
-    r, w_log, k, v, kk, a: [batch, seq_len, heads, head_dim]
-    state: [batch, heads, head_dim, head_dim], carried across calls.
-    """
     batch, seq_len, num_heads, head_dim = r.shape
     out = torch.empty(batch, seq_len, num_heads, head_dim, device=r.device, dtype=torch.float32)
     state = state.float()

@@ -228,6 +228,7 @@ class FastViTStage(nn.Module):
 
 class FastViT(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         in_chans = config.get("num_channels", 3)
         layers = config.get("depths", [2, 2, 6, 2])

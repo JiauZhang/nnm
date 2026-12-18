@@ -23,8 +23,6 @@ class GlobalPointerHead(nn.Module):
 
 
 class OrderClosureFusion(nn.Module):
-    """Folds a damped transitive closure of the successor graph into the relative order logits."""
-
     def __init__(self, config):
         super().__init__()
         self.steps = config.s2r_steps
@@ -44,9 +42,6 @@ class OrderClosureFusion(nn.Module):
 
 
 class LayoutOrderHead(nn.Module):
-    """Reading-order scorer. Only the last projection scores; earlier ones are the per-layer auxiliary
-    projections kept by the released checkpoint."""
-
     def __init__(self, config, antisymmetric):
         super().__init__()
         self.proj = nn.ModuleList([nn.Linear(config.hidden_size, config.hidden_size) for _ in range(config.decoder_layers)])

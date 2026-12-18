@@ -5,6 +5,16 @@ from torch.nn import functional as F
 from nnm.layers.mlp import GatedMLP
 
 
+def dispatch_experts(experts, hidden, indices, weights):
+    output = torch.zeros_like(hidden)
+    for index, expert in enumerate(experts):
+        tokens, positions = torch.where(indices == index)
+        if tokens.numel() == 0:
+            continue
+        output.index_add_(0, tokens, expert(hidden[tokens]) * weights[tokens, positions, None])
+    return output
+
+
 class MoEGate(nn.Module):
     def __init__(
         self, *, hidden_size, n_routed_experts, num_experts_per_tok, scoring_func, norm_topk_prob, routed_scaling_factor
@@ -63,11 +73,5 @@ class MoE(nn.Module):
     def forward(self, x):
         flat = x.reshape(-1, x.shape[-1])
         topk_idx, topk_weight = self.gate(x)
-        output = torch.zeros_like(flat)
-        for expert_index, expert in enumerate(self.experts):
-            token_index, slot_index = (topk_idx == expert_index).nonzero(as_tuple=True)
-            if token_index.numel() == 0:
-                continue
-            expert_out = expert(flat[token_index]) * topk_weight[token_index, slot_index].unsqueeze(-1)
-            output = output.index_add(0, token_index, expert_out.to(output.dtype))
+        output = dispatch_experts(self.experts, flat, topk_idx, topk_weight)
         return output.reshape(x.shape) + self.shared_experts(x)

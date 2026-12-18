@@ -11,6 +11,7 @@ from nnm.pretrained import PretrainedModel
 class TinyModel(PretrainedModel):
     def __init__(self, config):
         super().__init__()
+        self.config = config
         self.scale = config.get("scale", 1.0)
         self.first = nn.Linear(config.hidden, config.hidden, bias=False)
         self.second = nn.Linear(config.hidden, config.out, bias=False)
@@ -93,15 +94,11 @@ def test_config_overlay_applied(tmp_path):
         torch.testing.assert_close(model.state_dict()[key], value)
 
 
-def test_local_meta_repo(tmp_path):
+def test_save_pretrained_roundtrip(tmp_path):
     config = Config(hidden=8, out=4, scale=4.0)
-    (tmp_path / "config.json").write_text(json.dumps(dict(config)))
-    source = TinyModel(config)
-    save_file({key: value.contiguous() for key, value in source.state_dict().items()}, str(tmp_path / "local.safetensors"))
-    (tmp_path / "nnm_weights.json").write_text(json.dumps({"version": 1, "weights": ["local.safetensors"]}))
-
+    source = TinyModel(config).eval()
+    source.save_pretrained(tmp_path)
     model = TinyModel.from_pretrained(str(tmp_path), weights={"device": "cpu"}).eval()
-
     assert model.scale == 4.0
     for key, value in source.state_dict().items():
         torch.testing.assert_close(model.state_dict()[key], value)
@@ -116,6 +113,15 @@ class SplitModel(PretrainedModel):
     def forward(self, x):
         return self.left(x) + self.right(x)
 
+    def load_weights(self, reader, config):
+        keys = set(reader.keys())
+        if "fused.weight" in keys:
+            fused = reader.get("fused.weight")
+            self.set_weight("left.weight", fused[:4])
+            self.set_weight("right.weight", fused[4:])
+            return
+        super().load_weights(reader, config)
+
 
 class BatchNormModel(PretrainedModel):
     def __init__(self, config):
@@ -127,31 +133,12 @@ class BatchNormModel(PretrainedModel):
         return self.norm(self.conv(x))
 
 
-SPLIT_MAPPING = """
-def map_tensor(key, tensor, config):
-    if key == "fused.weight":
-        return {"left.weight": tensor[:4], "right.weight": tensor[4:]}
-    if key == "dropped.weight":
-        return {}
-    return {key: tensor}
-
-
-def map_state_dict(state_dict, config):
-    mapped = {}
-    for key, value in state_dict.items():
-        mapped.update(map_tensor(key, value, config))
-    return mapped
-"""
-
-
-def test_mapping_can_split_and_drop_with_low_cpu(tmp_path):
+def test_load_weights_can_split_and_drop(tmp_path):
     config = Config(hidden=4)
     (tmp_path / "config.json").write_text(json.dumps(dict(config)))
-    (tmp_path / "weight_mapping.py").write_text(SPLIT_MAPPING)
     fused = torch.randn(8, 4)
     extra = torch.randn(8, 4)
     save_file({"fused.weight": fused, "dropped.weight": extra}, str(tmp_path / "model.safetensors"))
-
     for low_cpu in (False, True):
         model = SplitModel.from_pretrained(
             str(tmp_path), weights={"device": "cpu", "low_cpu_mem_usage": low_cpu, "strict": True}

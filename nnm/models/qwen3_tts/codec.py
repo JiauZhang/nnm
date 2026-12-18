@@ -140,8 +140,6 @@ class CodecDecoder(nn.Module):
 
 
 class Qwen3TTSCodec(PretrainedModel):
-    module_name = "codec"
-
     def __init__(self, config):
         super().__init__()
         self.config = config

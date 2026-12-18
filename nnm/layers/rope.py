@@ -41,11 +41,6 @@ class RoPE(nn.Module):
 
 
 class MRoPE(nn.Module):
-    """Sectioned three-stream mRoPE: stream i fills a contiguous block of pair frequencies.
-
-    Distinct from qwen3_tts_talker's interleaved scheme, where stream i takes every i-th pair.
-    """
-
     def __init__(self, head_dim, base, mrope_section):
         super().__init__()
         self.mrope_section = list(mrope_section)

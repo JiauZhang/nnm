@@ -1,10 +1,3 @@
-"""Qwen3-TTS-12Hz speech tokenizer encoder path (Mimi SEANet side).
-
-Raw audio -> causal SEANet downsample stack (25 Hz) -> window transformer ->
-EMA residual quantizers (1 semantic + 31 acoustic) -> codec indices. Codebook
-weights are shared with the decoder's quantizer groups.
-"""
-
 import math
 
 import torch
@@ -18,9 +11,6 @@ from nnm.pretrained import PretrainedModel
 
 
 class MimiConv1d(nn.Module):
-    """Mimi's causal conv: pads the full (kernel-1) on the left plus the
-    extra right padding needed to hit ceil(n_frames) outputs."""
-
     def __init__(self, in_channels, out_channels, kernel_size, stride=1, dilation=1, bias=True, pad_mode="constant"):
         super().__init__()
         self.conv = nn.Conv1d(in_channels, out_channels, kernel_size, stride=stride, dilation=dilation, bias=bias)
@@ -60,8 +50,6 @@ class ResnetBlock(nn.Module):
 
 
 class EncoderStack(nn.Module):
-    """SEANet downsample stack over raw audio [batch, 1, samples] -> [batch, T, hidden]."""
-
     def __init__(self, config):
         super().__init__()
         model = [MimiConv1d(config.audio_channels, config.num_filters, config.kernel_size)]
@@ -153,7 +141,6 @@ class QuantizerGroup(nn.Module):
         self.layers = nn.ModuleList([EuclideanCodebook(dim, codebook_size) for _ in range(count)])
 
     def encode(self, hidden):
-        """hidden: [batch, T, in_dim] -> codes [batch, T, count]."""
         residual = self.input_proj(hidden.transpose(1, 2)).transpose(1, 2)
         indices = []
         for codebook in self.layers:
@@ -177,8 +164,6 @@ class EncoderQuantizer(nn.Module):
 
 
 class Qwen3TTSEncoder(PretrainedModel):
-    module_name = "qwen3_tts_encoder"
-
     def __init__(self, config):
         super().__init__()
         self.config = config
@@ -190,7 +175,6 @@ class Qwen3TTSEncoder(PretrainedModel):
         self.quantizer = EncoderQuantizer(config)
 
     def encode(self, audio):
-        """audio: [batch, samples] float in [-1, 1] -> codes [batch, T, num_quantizers]."""
         hidden = self.encoder(audio.unsqueeze(1))
         hidden = self.encoder_transformer(hidden)
         hidden = self.downsample(hidden.transpose(1, 2)).transpose(1, 2)

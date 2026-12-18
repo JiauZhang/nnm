@@ -6,8 +6,6 @@ from nnm.pretrained import PretrainedModel
 
 
 class IndraOCRScript(PretrainedModel):
-    module_name = "script"
-
     def __init__(self, config):
         super().__init__()
         self.config = config

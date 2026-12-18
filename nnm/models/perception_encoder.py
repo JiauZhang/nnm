@@ -164,6 +164,7 @@ class PerceptionEncoderText(nn.Module):
 
 class PerceptionEncoder(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         self.vision_model = PerceptionEncoderVision(config)
         self.text_model = PerceptionEncoderText(config) if config.get("use_text", True) else None

@@ -73,6 +73,7 @@ class MMDiTBlock(nn.Module):
 
 class MMDiT(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         hidden_size = config.hidden_size
         patch_size = config.get("patch_size", 2)

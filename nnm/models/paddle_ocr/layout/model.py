@@ -1,12 +1,13 @@
 import torch
 from torch import nn
 
-from nnm.models.detr import DetrMLP
+from nnm.layers.mlp import MLPStack
 from nnm.pretrained import PretrainedModel
 
-from ..hgnet import HGNetV2
+from nnm.models.hgnet import HGNetV2
+from nnm.models.rtdetr.encoder import HybridEncoder
 from .decoder import LayoutDecoder
-from .hybrid import LayoutCCFM, LayoutWarpHead
+from .hybrid import LayoutSinePosition, LayoutWarpHead
 
 
 def conv_norm(channels, out_channels, kernel_size=1, stride=1, padding=0):
@@ -45,8 +46,6 @@ def build_anchors(spatial_shapes, device, dtype, grid_size=0.05):
 
 
 class PPDocLayoutV4(PretrainedModel):
-    module_name = "pp_doclayout_v4"
-
     def __init__(self, config):
         super().__init__()
         self.config = config
@@ -54,11 +53,11 @@ class PPDocLayoutV4(PretrainedModel):
         self.backbone = HGNetV2(config.backbone_config)
         backbone_channels = self.backbone.out_channels
         self.encoder_input_proj = nn.ModuleList(conv_norm(channels, hidden) for channels in backbone_channels)
-        self.encoder = LayoutCCFM(config, backbone_channels)
+        self.encoder = HybridEncoder(config, backbone_channels, LayoutSinePosition(config))
         self.deform_head = LayoutWarpHead(config) if config.deform_pred else None
         self.enc_output = nn.Sequential(nn.Linear(hidden, hidden), nn.LayerNorm(hidden, eps=config.layer_norm_eps))
         self.enc_score_head = nn.Linear(hidden, config.num_labels)
-        self.enc_bbox_head = DetrMLP(hidden, hidden, config.num_coords, num_layers=3)
+        self.enc_bbox_head = MLPStack(hidden, hidden, config.num_coords, num_layers=3)
         self.decoder_input_proj = nn.ModuleList(conv_norm(hidden, hidden) for _ in backbone_channels)
         for _ in range(config.num_feature_levels - len(backbone_channels)):
             self.decoder_input_proj.append(conv_norm(hidden, hidden, 3, stride=2, padding=1))

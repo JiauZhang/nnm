@@ -55,7 +55,7 @@ class Qwen3Model(nn.Module):
         return self.norm(inputs_embeds)
 
 
-class Qwen3ForCausalLM(nn.Module):
+class Qwen3LM(nn.Module):
     def __init__(self, config):
         super().__init__()
         self.config = config

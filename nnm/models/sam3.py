@@ -15,7 +15,7 @@ from nnm.layers.rope import axial_rope_cos_sin
 from nnm.layers.sinusoidal import sinusoidal_embedding
 from nnm.layers.transformer import CrossTransformerBlock, RotaryLayerScaleBlock, TransformerBlock
 from nnm.layers.vision.attention import window_partition_padded, window_unpartition_padded
-from nnm.models.detr import DetrSinePositionEmbedding, inverse_sigmoid
+from nnm.layers.vision.position import DetrSinePositionEmbedding, inverse_sigmoid
 from nnm.pretrained import PretrainedModel
 
 
@@ -615,6 +615,7 @@ class Sam3MaskDecoder(nn.Module):
 
 class SAM3(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         vision_config = config.get("vision_config")
         text_config = config.get("text_config")

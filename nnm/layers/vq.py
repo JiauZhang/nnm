@@ -4,7 +4,6 @@ from torch.nn import functional as F
 
 
 def nearest_code(latent, weight, normalize=False):
-    """Index of the closest codebook entry; ``normalize`` matches on the unit sphere."""
     flat = latent.reshape(-1, latent.shape[-1])
     if normalize:
         flat = F.normalize(flat)
@@ -14,8 +13,6 @@ def nearest_code(latent, weight, normalize=False):
 
 
 class EmbeddingCodebook(nn.Module):
-    """Codebook stored directly as ``weight`` instead of the EMA pair."""
-
     def __init__(self, dim, codebook_size, normalize=False):
         super().__init__()
         self.weight = nn.Parameter(torch.zeros(codebook_size, dim))
@@ -67,12 +64,6 @@ class VectorQuantizer(nn.Module):
 
 
 class ResidualVectorQuantization(nn.Module):
-    """Stacked quantizers that keep subtracting the residual, one codebook per layer.
-
-    Codes are laid out as ``[batch, num_quantizers, time]``; each layer projects into
-    the same output space so the residuals can be summed.
-    """
-
     def __init__(self, layers):
         super().__init__()
         self.layers = nn.ModuleList(layers)

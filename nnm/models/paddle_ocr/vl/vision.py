@@ -45,8 +45,6 @@ class PaddleOCRVLVisionEmbeddings(nn.Module):
 
 
 class PaddleOCRVLVisionTower(nn.Module):
-    """Patch encoder over packed pages. Positions come from a learnable grid plus axial 2D RoPE."""
-
     def __init__(self, config):
         super().__init__()
         hidden = config.hidden_size

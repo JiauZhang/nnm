@@ -208,8 +208,6 @@ class MathDecoderLayer(nn.Module):
 
 
 class IndraOCRMath(PretrainedModel):
-    module_name = "math"
-
     BOS = 1
     EOS = 2
     N_SPECIAL = 4

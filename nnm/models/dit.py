@@ -8,6 +8,7 @@ from nnm.pretrained import PretrainedModel
 
 class DiT(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         hidden_size = config.hidden_size
         patch_size = config.patch_size

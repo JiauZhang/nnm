@@ -1,9 +1,7 @@
-import json
 from pathlib import Path
 
 import pytest
 import torch
-from huggingface_hub import snapshot_download
 from safetensors.torch import load_file
 
 from nnm.models.timestral import ROLE_KNOWN_COVARIATE, ROLE_PAST_COVARIATE, ROLE_TARGET, Timestral
@@ -17,14 +15,15 @@ def model(load_pretrained):
 
 
 @pytest.fixture(scope="module")
-def reference(model, require_model_path, source_repo):
+def reference(model, require_model_path):
     reference_module = pytest.importorskip("timestral")
-    manifest = json.loads((Path(require_model_path) / "nnm_weights.json").read_text())
-    source = manifest["sources"][0]
-    directory = Path(snapshot_download(source_repo(require_model_path), allow_patterns=[source["pattern"], "config.json"]))
+    directory = Path(require_model_path)
     config = reference_module.TimestralConfig.load(str(directory / "config.json"))
+    checkpoint = sorted(directory.glob("*.safetensors"))
+    if not checkpoint:
+        pytest.skip("upstream reference weights not found in model directory")
     reference_model = reference_module.TimestralModel(config).eval()
-    reference_model.load_state_dict(load_file(directory / source["pattern"], device="cpu"), strict=True)
+    reference_model.load_state_dict(load_file(str(checkpoint[0]), device="cpu"), strict=True)
     return reference_model
 
 

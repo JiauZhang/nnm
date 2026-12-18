@@ -4,7 +4,7 @@ import pytest
 import torch
 from transformers import AutoModelForCausalLM
 
-from nnm.models.audio8_asr import Audio8ASR
+from nnm.models.audio8.asr import Audio8ASR
 
 pytestmark = pytest.mark.pretrained
 

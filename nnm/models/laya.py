@@ -9,7 +9,6 @@ class Laya(PretrainedModel):
     num_types = 3
     head_width = 256
     head_dropout = 0.1
-    weight_pattern = "model.safetensors"
 
     def __init__(self, config):
         super().__init__()

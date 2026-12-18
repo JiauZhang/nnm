@@ -18,6 +18,7 @@ class BitwiseClassifier(nn.Module):
 
 class Infinity(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         hidden_size = config.hidden_size
         feature_dim = config.get("feature_dim", hidden_size)

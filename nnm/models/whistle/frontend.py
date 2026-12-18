@@ -5,8 +5,6 @@ GATE_BAND_HZ = (250.0, 3000.0)
 
 
 class LogMel(nn.Module):
-    """The learned 257-by-80 front-end filter, filled from the fbank asset when the model is loaded."""
-
     def __init__(self, config, floor=1e-10):
         super().__init__()
         self.sample_rate = config.sample_rate
@@ -25,7 +23,6 @@ class LogMel(nn.Module):
         return (log_mel - mean) / torch.sqrt(var + 1e-5)
 
     def levels(self, audio):
-        """Per-frame level in dB over the 250-3000 Hz band the engine gates on."""
         low, high = (round(hz * self.n_fft / self.sample_rate) for hz in GATE_BAND_HZ)
         band = self._spectrum(audio).abs().pow(2)[low : high + 1]
         return 10 * torch.log10(band.sum(0) + 1e-30)

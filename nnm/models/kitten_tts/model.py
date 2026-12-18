@@ -27,8 +27,6 @@ def tokens_from_phonemes(phonemes, vocab):
 
 
 class KittenTTS(PretrainedModel):
-    module_name = "kitten_tts"
-
     def __init__(self, config):
         super().__init__()
         self.config = config
@@ -68,11 +66,6 @@ class KittenTTS(PretrainedModel):
             training_downsample=dec.get("training_downsample", False),
             window_float64=dec.get("window_float64", False),
         )
-
-    @classmethod
-    def manifest_key(cls, config):
-        variant = config.get("variant")
-        return f"{cls.module_name}_{variant}" if variant else cls.module_name
 
     @torch.no_grad()
     def infer(self, input_ids, style, speed=1.0):

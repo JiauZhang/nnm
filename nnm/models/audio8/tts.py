@@ -29,11 +29,6 @@ def _gumbel_sample(scores, generator=None):
 
 
 class Audio8TTS(PretrainedModel):
-    """Dual autoregressive TTS: a Falcon-H1 slow branch emits one semantic token per
-    frame, a small fast transformer fills the remaining codebooks of that frame."""
-
-    module_name = "audio8_tts"
-
     def __init__(self, config):
         nn.Module.__init__(self)
         self.config = config

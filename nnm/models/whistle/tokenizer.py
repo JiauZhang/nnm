@@ -1,11 +1,3 @@
-"""BPE tokenizer loaded from the standard ``tokenizer.json`` shipped with Whistle.
-
-The upstream engine stores its vocabulary in a compact binary blob.  It is
-equivalent to a HuggingFace BPE tokenizer (vocab + merge priorities + special
-tokens + byte fallback), so the weight repository carries ``tokenizer.json``
-and this class reproduces the engine's encode/decode without extra dependencies.
-"""
-
 import json
 import re
 from pathlib import Path

@@ -4,13 +4,17 @@ import torch
 from torch import nn
 
 
-def sinusoidal_embedding(positions, dim, base=10000.0, *, denominator=None, interleaved=False):
+def sinusoidal_embedding(
+    positions, dim, base=10000.0, *, denominator=None, interleaved=False, cos_first=False, dtype=torch.float32
+):
     half = dim // 2
     denominator = half if denominator is None else denominator
-    inv_freq = torch.exp(-math.log(base) / denominator * torch.arange(half, dtype=torch.float32, device=positions.device))
-    angles = positions.to(torch.float32)[:, None] * inv_freq[None]
+    inv_freq = torch.exp(-math.log(base) / denominator * torch.arange(half, dtype=dtype, device=positions.device))
+    angles = positions.to(dtype)[:, None] * inv_freq[None]
     if interleaved:
         return torch.stack([angles.sin(), angles.cos()], dim=-1).flatten(-2)
+    if cos_first:
+        return torch.cat([angles.cos(), angles.sin()], dim=-1)
     return torch.cat([angles.sin(), angles.cos()], dim=-1)
 
 

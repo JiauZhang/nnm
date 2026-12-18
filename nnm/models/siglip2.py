@@ -150,6 +150,7 @@ class SigLIP2TextModel(nn.Module):
 
 class SigLIP2(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         self.vision_model = SigLIP2VisionModel(config)
         self.text_model = SigLIP2TextModel(config)

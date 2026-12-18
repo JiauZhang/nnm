@@ -73,6 +73,7 @@ def build_dinov3_block(config, hidden_size, num_heads, head_dim, layerscale_init
 
 class DINOv2(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         hidden_size = config.hidden_size
         num_heads = config.num_attention_heads
@@ -166,6 +167,7 @@ class DINOv2(PretrainedModel):
 
 class DINOv3(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         hidden_size = config.hidden_size
         num_heads = config.num_attention_heads

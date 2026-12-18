@@ -18,8 +18,6 @@ class CacheLayer(ABC):
 
 
 class TokenCache(CacheLayer):
-    """Length-dependent state: addressed by token position, croppable."""
-
     @abstractmethod
     def get_seq_length(self) -> int:
         pass
@@ -125,7 +123,7 @@ class SlidingWindowKVCache(TokenCache):
 
 
 class StateCache(CacheLayer):
-    """Length-independent state: named tensors replaced whole, never addressed by token."""
+    pass
 
 
 class ConvState(StateCache):
@@ -169,9 +167,6 @@ class MambaState(StateCache):
 
 
 class Mamba3State(StateCache):
-    """Mamba-3 keeps four tensors: a cumulative rotation angle, the complex SSM state,
-    and the previous ``k``/``v`` needed by the trapezoidal write."""
-
     def __init__(self, angle_state=None, ssm_state=None, k_state=None, v_state=None):
         self.angle_state = angle_state
         self.ssm_state = ssm_state

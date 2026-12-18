@@ -9,12 +9,6 @@ from nnm.layers.rope import RoPE, rotary_inv_freq
 
 
 class FalconH1DecoderLayer(nn.Module):
-    """Mamba and attention run in parallel on the same normalized input.
-
-    A parallel block has two stateful operators, so it owns two cache entries:
-    ``state`` is a :class:`nnm.cache.MambaState`, ``cache`` is the attention KV.
-    """
-
     def __init__(self, config):
         super().__init__()
         self.input_layernorm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)

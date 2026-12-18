@@ -200,7 +200,7 @@ class BartModel(nn.Module):
         return encoder_hidden_states, decoder_hidden_states
 
 
-class BartForConditionalGeneration(PretrainedModel):
+class BartLM(PretrainedModel):
     def __init__(self, config):
         super().__init__()
         self.config = config

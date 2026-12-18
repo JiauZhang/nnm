@@ -534,6 +534,7 @@ class SamMaskDecoder(nn.Module):
 
 class SAM(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         vision_config = config.get("vision_config")
         prompt_encoder_config = config.get("prompt_encoder_config")

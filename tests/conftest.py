@@ -1,5 +1,3 @@
-import importlib.util
-import json
 import math
 import os
 from pathlib import Path
@@ -84,20 +82,6 @@ def weight_config(weights_root):
     return load
 
 
-@pytest.fixture(scope="session")
-def weight_module(weights_root):
-    def load(repo):
-        if weights_root is None:
-            pytest.skip("--weights-root required")
-        path = os.path.join(weights_root, repo, "weight_mapping.py")
-        spec = importlib.util.spec_from_file_location(f"weight_mapping_{repo.replace('/', '_')}", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module
-
-    return load
-
-
 def _count_checkpoint_parameters(directory):
     from safetensors import safe_open  # noqa: PLC0415
 
@@ -123,17 +107,3 @@ def weight_limit():
             pytest.skip(f"checkpoint has {total / 1e9:.2f}B parameters, weight verification is limited to 2B")
 
     return check
-
-
-@pytest.fixture(scope="session")
-def source_repo():
-    def load(model_path):
-        directory = model_path
-        if not os.path.isdir(directory):
-            from huggingface_hub import snapshot_download
-
-            directory = snapshot_download(directory, allow_patterns=["nnm_weights.json"])
-        manifest = json.loads(Path(directory, "nnm_weights.json").read_text())
-        return manifest["sources"][0]["repo"]
-
-    return load

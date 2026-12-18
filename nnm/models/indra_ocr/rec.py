@@ -54,13 +54,6 @@ class RowContext(nn.Module):
 
 
 class IndraOCRRecognition(PretrainedModel):
-    module_name = "rec"
-
-    @classmethod
-    def manifest_key(cls, config):
-        variant = config.get("variant")
-        return f"{cls.module_name}_{variant}" if variant else cls.module_name
-
     def __init__(self, config):
         super().__init__()
         self.config = config

@@ -13,9 +13,6 @@ def _padding(kernel_size, dilation=1):
 
 
 class HiFiGANResBlock(nn.Module):
-    """Dilated convolution stack: three parallel (dilated conv, pointwise conv)
-    pairs summed with a running residual, one per resblock dilation triple."""
-
     def __init__(self, channels, kernel_size=3, dilations=(1, 3, 5)):
         super().__init__()
         self.convs1 = nn.ModuleList(
@@ -45,16 +42,6 @@ class HiFiGANResBlock(nn.Module):
 
 
 class HiFiGAN(PretrainedModel):
-    """HiFi-GAN generator: mel spectrogram to waveform.
-
-    The upsampling stack (transposed convolution plus a bank of multi-receptive-field
-    residual blocks) is the template every later neural vocoder copies. Names mirror
-    the upstream checkpoint so weights load without a mapping.
-    """
-
-    module_name = "hifigan"
-    weight_pattern = "pytorch_model.bin"
-
     def __init__(self, config):
         nn.Module.__init__(self)
         self.config = config

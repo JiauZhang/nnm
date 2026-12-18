@@ -169,8 +169,6 @@ class UnlimitedOCRModel(nn.Module):
 
 
 class UnlimitedOCR(PretrainedModel):
-    weight_pattern = "model*.safetensors"
-
     def __init__(self, config):
         super().__init__()
         self.config = config

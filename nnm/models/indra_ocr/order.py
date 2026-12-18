@@ -41,8 +41,6 @@ class OrderLayer(nn.Module):
 
 
 class IndraOCROrder(PretrainedModel):
-    module_name = "order"
-
     def __init__(self, config):
         super().__init__()
         self.config = config

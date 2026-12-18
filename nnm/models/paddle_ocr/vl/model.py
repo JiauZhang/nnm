@@ -17,8 +17,6 @@ from .vision import PaddleOCRVLVisionTower
 
 
 class PaddleOCRVLProjector(nn.Module):
-    """Merges each spatial_merge_size x spatial_merge_size patch block and projects it to the text width."""
-
     def __init__(self, config):
         super().__init__()
         vision = config.vision_config
@@ -77,8 +75,6 @@ class PaddleOCRVLTextModel(nn.Module):
 
 
 class PaddleOCRVL(PretrainedModel):
-    module_name = "paddleocr_vl"
-
     def __init__(self, config):
         super().__init__()
         self.config = config

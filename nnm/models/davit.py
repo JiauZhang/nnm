@@ -107,6 +107,7 @@ class DaViTBlock(nn.Module):
 
 class DaViT(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         depths = config.get("depths", [1, 1, 9, 1])
         embed_dims = config.get("embed_dims", [128, 256, 512, 1024])

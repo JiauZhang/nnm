@@ -2,7 +2,7 @@ import torch
 
 from nnm.models.navit import NaViTPreprocessor, Siglip2NaViT
 from nnm.pretrained import PretrainedModel
-from nnm.models.qwen3 import Qwen3ForCausalLM
+from nnm.models.qwen3 import Qwen3LM
 
 from .visual import OXRVisualTokenizer, VisualVocabularyEmbedding
 
@@ -14,7 +14,7 @@ class OXR(PretrainedModel):
     def __init__(self, config):
         super().__init__()
         self.config = config
-        self.llm = Qwen3ForCausalLM(config.llm_config)
+        self.llm = Qwen3LM(config.llm_config)
         self.visual_tokenizer = OXRVisualTokenizer(
             vit=Siglip2NaViT(config.vit_config),
             visual_vocab_size=config.visual_vocab_size,

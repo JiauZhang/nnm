@@ -75,6 +75,7 @@ class JiTTransformer(nn.Module):
 
 class JiT(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         patch_size = config.get("patch_size", 16)
         data_dim = config.get("in_channels", 3)

@@ -6,8 +6,6 @@ from nnm.pretrained import PretrainedModel
 
 
 class IndraOCROrientation(PretrainedModel):
-    module_name = "orient"
-
     def __init__(self, config):
         super().__init__()
         self.config = config

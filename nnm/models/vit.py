@@ -47,6 +47,7 @@ class ViTEmbeddings(nn.Module):
 
 class ViT(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         hidden_size = config.hidden_size
         num_layers = config.get("num_hidden_layers", 12)

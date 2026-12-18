@@ -108,7 +108,7 @@ CASES = [
         "audio8-asr",
         "mlp-tower",
         make(
-            "nnm.models.audio8_asr",
+            "nnm.models.audio8.asr",
             "Audio8ASR",
             vocab_size=100,
             hidden_size=32,
@@ -152,7 +152,7 @@ CASES = [
         "audio8-tts",
         "dual-ar",
         make(
-            "nnm.models.audio8_tts",
+            "nnm.models.audio8.tts",
             "Audio8TTS",
             vocab_size=128,
             hidden_size=32,

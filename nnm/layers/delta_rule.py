@@ -8,7 +8,6 @@ def l2norm(x, dim=-1):
 
 
 def delta_step(state, k, v, beta, decay=None, erase=None):
-    """One delta-rule update; state is [batch, heads, head_dim, head_dim] as (key, value)."""
     key = k if erase is None else k * erase
     if decay is not None:
         state = state * decay[..., None]
@@ -22,7 +21,6 @@ def delta_read(state, q):
 
 
 def delta_recurrent(q, k, v, beta, decay=None, erase=None, state=None):
-    """Sequential form. ``beta`` is [B, T, H] or [B, T, H, Dv]; ``decay`` is [B, T, H] or [B, T, H, Dk]."""
     batch, seq_len, heads, head_dim = k.shape
     value_dim = v.shape[-1]
     if state is None:
@@ -47,17 +45,9 @@ def delta_recurrent(q, k, v, beta, decay=None, erase=None, state=None):
 
 
 def delta_chunked(q, k, v, beta, decay=None, erase=None, chunk_size=64, state=None):
-    """Parallel form of the delta rule via the WY representation.
+    if decay is not None and decay.dim() == 4:
+        return delta_recurrent(q, k, v, beta, decay, erase, state=state)
 
-    Folding the decay out with a cumulative product ``g`` (``S = diag(g) S~``) turns
-    the decayed recurrence into a plain delta rule on ``k' = k * g_t``, ``e' = e / g_t``
-    and ``q' = q * g_t``. The writes then solve ``(I + L) w = beta * (v - k' S~)`` with
-    ``L[t, i] = beta_t * (k'_t . e'_i)``, so a chunk costs one triangular solve plus
-    three matmuls.
-
-    A per-value-dimension write gate makes the solve column dependent; that case builds
-    ``I + L`` once per value column and uses a batched triangular solve instead.
-    """
     batch, seq_len, heads, head_dim = k.shape
     value_dim = v.shape[-1]
     vector_write = beta.dim() == 4
@@ -74,26 +64,22 @@ def delta_chunked(q, k, v, beta, decay=None, erase=None, chunk_size=64, state=No
         kc = k[:, start:stop].float().transpose(1, 2)
         vc = v[:, start:stop].float().transpose(1, 2)
         bc = beta[:, start:stop].float().transpose(1, 2)
-        ec = None if erase is None else erase[:, start:stop].float().transpose(1, 2)
+        keys = kc if erase is None else kc * erase[:, start:stop].float().transpose(1, 2)
         if decay is None:
-            gamma = torch.ones_like(kc)
+            log_gamma = torch.zeros(batch, heads, length, dtype=dtype, device=k.device)
         else:
-            step_decay = decay[:, start:stop].float().transpose(1, 2)
-            if step_decay.dim() == 3:
-                step_decay = step_decay[..., None]
-            gamma = step_decay.clamp_min(1e-30).log().cumsum(dim=2).exp()
+            log_gamma = decay[:, start:stop].float().transpose(1, 2).clamp_min(1e-30).log().cumsum(dim=2)
+        gamma = log_gamma.exp()
+        relative = (log_gamma.unsqueeze(-1) - log_gamma.unsqueeze(-2)).exp()
 
-        scaled_key = kc * gamma
-        scaled_query = qc * gamma
-        scaled_erase = (kc if ec is None else kc * ec) * gamma.reciprocal()
-
-        lower = torch.tril(scaled_key @ scaled_erase.transpose(-1, -2), diagonal=-1)
-        read = torch.tril(scaled_query @ scaled_erase.transpose(-1, -2))
+        lower = torch.tril((kc @ keys.transpose(-1, -2)) * relative, diagonal=-1)
+        read = torch.tril((qc @ keys.transpose(-1, -2)) * relative)
+        prediction = gamma.unsqueeze(-1) * (kc @ state)
         if vector_write:
             identity = eye[:length, :length][None, None, :, :, None]
             column_beta = bc[..., :, None, :]
             system = identity + lower[..., None] * column_beta
-            rhs = (bc * (vc - scaled_key @ state)).transpose(-1, -2).unsqueeze(-1)
+            rhs = (bc * (vc - prediction)).transpose(-1, -2).unsqueeze(-1)
             writes = (
                 torch.linalg.solve_triangular(system.permute(0, 1, 4, 2, 3), rhs, upper=False, unitriangular=True)
                 .squeeze(-1)
@@ -101,12 +87,11 @@ def delta_chunked(q, k, v, beta, decay=None, erase=None, chunk_size=64, state=No
             )
         else:
             weights = lower * bc[..., :, None]
-            residual = bc[..., None] * (vc - scaled_key @ state)
+            residual = bc[..., None] * (vc - prediction)
             writes = torch.linalg.solve_triangular(eye[:length, :length] + weights, residual, upper=False, unitriangular=True)
-        out[:, start:stop] = (scaled_query @ state + read @ writes).transpose(1, 2)
-        state = state + scaled_erase.transpose(-1, -2) @ writes
-        if decay is not None:
-            state = state * gamma[:, :, -1][..., None]
+        out[:, start:stop] = (gamma.unsqueeze(-1) * (qc @ state) + read @ writes).transpose(1, 2)
+        tail = (log_gamma[:, :, -1:] - log_gamma).exp().unsqueeze(-1)
+        state = gamma[:, :, -1:].unsqueeze(-1) * state + (kc * tail).transpose(-1, -2) @ writes
     return out, state
 
 

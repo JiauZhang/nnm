@@ -8,15 +8,36 @@ def rms_unit(x, eps=1e-6):
 
 
 class RMSNorm(nn.Module):
-    def __init__(self, dim, eps=1e-5):
+    def __init__(self, dim, eps=1e-5, *, affine=True, zero_centered=False, group_size=None):
         super().__init__()
         self.eps = eps
-        self.weight = nn.Parameter(torch.ones(dim))
+        self.zero_centered = zero_centered
+        self.group_size = group_size
+        if affine:
+            initial = torch.zeros(dim) if zero_centered else torch.ones(dim)
+            self.weight = nn.Parameter(initial)
+        else:
+            self.register_parameter("weight", None)
 
     def forward(self, x):
-        hidden = x.to(torch.float32)
-        hidden = hidden * torch.rsqrt(hidden.pow(2).mean(-1, keepdim=True) + self.eps)
-        return self.weight * hidden.to(x.dtype)
+        hidden = x
+        if self.group_size is not None:
+            hidden = hidden.reshape(*hidden.shape[:-1], -1, self.group_size)
+        hidden = rms_unit(hidden.float(), self.eps)
+        if self.group_size is not None:
+            hidden = hidden.flatten(-2)
+        if self.weight is not None:
+            weight = self.weight.float() if self.zero_centered else self.weight
+            hidden = hidden * (1.0 + weight if self.zero_centered else weight)
+        return hidden.to(x.dtype)
+
+
+class FP32LayerNorm(nn.LayerNorm):
+    def __init__(self, dim, eps=1e-6, elementwise_affine=False):
+        super().__init__(dim, eps=eps, elementwise_affine=elementwise_affine)
+
+    def forward(self, hidden):
+        return super().forward(hidden.float()).type_as(hidden)
 
 
 class LayerNorm2d(nn.Module):

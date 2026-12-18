@@ -1,15 +1,12 @@
 import torch
 from torch import nn
 
+from nnm.layers.conv import PaddleConv
 from nnm.layers.drop import DropPath
-
-from .conv import PaddleConv
-from .pp_lcnet import PPLCNetStem
+from nnm.layers.vision.stem import PPLCNetStem
 
 
 class HGNetV2Conv(nn.Module):
-    """Single conv for plain stages, 1x1 projection plus depthwise conv for light stages."""
-
     def __init__(self, in_channels, out_channels, kernel_size, *, light, activation, lab):
         super().__init__()
         self.channel_conv = PaddleConv(in_channels, out_channels, 1, activation=None, lab=lab) if light else None

@@ -96,6 +96,7 @@ class Florence2MultiModalProjector(nn.Module):
 
 class Florence2(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         vision_config = config.get("vision_config")
         text_config = config.get("text_config")

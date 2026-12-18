@@ -114,7 +114,7 @@ CASES.append(
         "encoder-decoder",
         make(
             "nnm.models.bart",
-            "BartForConditionalGeneration",
+            "BartLM",
             vocab_size=64,
             d_model=16,
             encoder_layers=1,

@@ -4,7 +4,7 @@ import torch
 from conippets.config import Config
 from nnm.models.navit import Siglip2NaViT
 from nnm.models.oxr import OXR
-from nnm.models.qwen3 import Qwen3ForCausalLM
+from nnm.models.qwen3 import Qwen3LM
 
 
 def vit_config():
@@ -68,7 +68,7 @@ class TestOxr:
     def test_qwen3_matches_transformers(self):
         transformers = pytest.importorskip("transformers")
         config = qwen_config()
-        model = Qwen3ForCausalLM(config).eval()
+        model = Qwen3LM(config).eval()
         reference_config = transformers.Qwen3Config(
             vocab_size=config.vocab_size,
             hidden_size=config.hidden_size,

@@ -7,12 +7,6 @@ from nnm.layers.norm import RMSNorm
 
 
 def mask_padding_states(hidden, attn_mask):
-    """Zero the states of padded positions.
-
-    Mirrors the upstream Mamba-2 helper, including its condition: the mask is only
-    applied on a batched prefill (``batch > 1`` and more than one position). This
-    keeps single-sequence generation bit-identical to the reference implementation.
-    """
     if attn_mask is not None and attn_mask.shape[1] > 1 and attn_mask.shape[0] > 1:
         return (hidden * attn_mask[:, :, None]).to(hidden.dtype)
     return hidden
@@ -131,11 +125,6 @@ class Mamba2Mixer(nn.Module):
         return y.reshape(batch, seq_len, -1), ssm_state
 
     def _conv(self, projected, conv_state):
-        """Causal depthwise conv with an optional rolling window of raw inputs.
-
-        ``conv_state`` always holds the last ``d_conv`` *pre-activation* inputs,
-        matching the upstream cache layout so decode continues a prefill exactly.
-        """
         seq_len = projected.shape[-1]
         if conv_state is not None and seq_len == 1:
             conv_state = torch.cat([conv_state[..., 1:], projected], dim=-1)
@@ -178,32 +167,6 @@ class Mamba2Mixer(nn.Module):
 
 
 class Mamba3Mixer(nn.Module):
-    """Mamba-3 mixer: trapezoidal discretisation plus a rotating (complex) state.
-
-    The recurrence below follows the reference decode kernel
-    (``mamba3_siso_step.py``), which is the authoritative statement of the step::
-
-        A     = clamp(-softplus(dd_A), max=-A_floor)
-        dt    = softplus(dd_dt + dt_bias)
-        alpha = exp(A * dt)
-        gamma = dt * sigmoid(trap)                  # weight of the current token
-        beta  = alpha * dt * (1 - sigmoid(trap))    # weight of the previous token
-        angle = (angle + tanh(angle_proj) * dt * pi) mod 2pi
-        k     = rotate(pairwise)(B_norm(B) + B_bias, angle)
-        q     = rotate(pairwise)(C_norm(C) + C_bias, angle)
-        S     = alpha * S + beta * v_prev (x) k_prev + gamma * v (x) k
-        y     = S @ q + D * v,  then gated by silu(z)
-
-    Two consequences of the trapezoid: the state absorbs the previous token with
-    weight ``beta`` and the current one with ``gamma``, so a step needs the previous
-    ``k`` and ``v``; and the per-state-dimension angle makes the state complex
-    valued, which is what restores parity and modular arithmetic.
-
-    ``mimo_rank`` widens the state write from an outer product to a rank-``R`` sum:
-    ``v`` is up-projected by ``mimo_x``, each rank carries its own ``q``/``k`` bias,
-    and all ranks share one state. ``mimo_rank == 1`` is SISO.
-    """
-
     def __init__(self, config):
         super().__init__()
         self.hidden_size = config.hidden_size
@@ -232,7 +195,6 @@ class Mamba3Mixer(nn.Module):
         self.out_proj = nn.Linear(self.d_inner, self.hidden_size, bias=False)
 
     def _rotate(self, tensor, angles):
-        """Rotate adjacent dimension pairs up to the rope band, leave the rest alone."""
         if angles.shape[-1] < self.rope_pairs:
             angles = F.pad(angles, (0, self.rope_pairs - angles.shape[-1]))
         cos = torch.cos(angles)[..., None, :]

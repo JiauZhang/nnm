@@ -10,6 +10,7 @@ from nnm.pretrained import PretrainedModel
 
 class VarVQVAE(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         hidden_size = config.get("hidden_size", 128)
         in_channels = config.get("in_channels", 3)
@@ -42,6 +43,7 @@ class VarVQVAE(PretrainedModel):
 
 class VAR(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         hidden_size = config.hidden_size
         num_heads = config.num_attention_heads

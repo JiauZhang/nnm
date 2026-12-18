@@ -129,36 +129,3 @@ class TestLfm3Audio:
         assert torch.allclose(embeds[audio_positions], features)
         assert torch.allclose(embeds[out_positions], frame_embeds)
         assert torch.allclose(embeds[~(audio_positions | out_positions)], tokens[~(audio_positions | out_positions)])
-
-    def test_checkpoint_keys_map_to_the_model(self, weight_config, weight_module):
-        config = weight_config("LFM3-Audio-2B")
-        model = Lfm3AudioModel(tiny_config())
-        source = {}
-        for key in model.state_dict():
-            if key.startswith("backbone."):
-                source["lfm.model." + key[len("backbone.") :]] = None
-            elif key.startswith("audio.encoder.downsample."):
-                source["encoder.downsample." + key[len("audio.encoder.downsample.") :]] = None
-            elif key.startswith("audio.encoder.lfm."):
-                source["encoder.lfm.lfm." + key[len("audio.encoder.lfm.") :]] = None
-            elif key.startswith("audio.projector.layer_norm."):
-                source["mlp.model.0." + key[len("audio.projector.layer_norm.") :]] = None
-            elif key.startswith("audio.projector.linear_1."):
-                source["mlp.model.1." + key[len("audio.projector.linear_1.") :]] = None
-            elif key.startswith("audio.projector.linear_2."):
-                source["mlp.model.3." + key[len("audio.projector.linear_2.") :]] = None
-            elif key.startswith("audio.depth_decoder.depth_linear."):
-                source["depth_linear." + key[len("audio.depth_decoder.depth_linear.") :]] = None
-            elif key.startswith("audio.depth_decoder.mask_embedding"):
-                source["mask_embedding"] = None
-            elif key.startswith("audio.depth_decoder.model."):
-                source["depthformer.model." + key[len("audio.depth_decoder.model.") :]] = None
-            elif key.startswith("audio.depth_decoder.depth_embeddings."):
-                source["depth_embeddings." + key[len("audio.depth_decoder.depth_embeddings.") :]] = None
-            elif key.startswith("audio.codebook_embedding."):
-                source["codebook_embedding." + key[len("audio.codebook_embedding.") :]] = None
-            else:
-                source[key] = None
-
-        mapped = weight_module("LFM3-Audio-2B").map_state_dict(source, config)
-        assert set(mapped) == set(model.state_dict())

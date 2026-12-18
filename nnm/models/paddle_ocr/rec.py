@@ -6,11 +6,11 @@ from torch import nn
 
 from nnm.layers.activation import get_activation
 from nnm.layers.attention import SelfAttention
+from nnm.layers.conv import PaddleConv
 from nnm.layers.mlp import MLP
 from nnm.layers.transformer import TransformerBlock
 from nnm.pretrained import PretrainedModel
 
-from .conv import PaddleConv
 from .pp_lcnet import PPLCNetV4
 
 
@@ -79,8 +79,6 @@ class PPOCRConvHead(nn.Module):
 
 
 class PPOCRV6RecSVTR(PretrainedModel):
-    module_name = "pp_ocrv6_rec_svtr"
-
     def __init__(self, config):
         super().__init__()
         self.config = config
@@ -94,8 +92,6 @@ class PPOCRV6RecSVTR(PretrainedModel):
 
 
 class PPOCRV6RecConv(PretrainedModel):
-    module_name = "pp_ocrv6_rec_conv"
-
     def __init__(self, config):
         super().__init__()
         self.config = config

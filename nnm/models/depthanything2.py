@@ -14,6 +14,7 @@ TAP_INDICES = {
 
 class DepthAnythingV2(PretrainedModel):
     def __init__(self, config):
+        self.config = config
         super().__init__()
         self.backbone = DINOv2(config)
         self.head = DPTHead(

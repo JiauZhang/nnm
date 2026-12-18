@@ -133,8 +133,6 @@ class Talker(nn.Module):
 
 
 class Qwen3TTS(PretrainedModel):
-    module_name = "talker"
-
     def __init__(self, config):
         super().__init__()
         self.config = config

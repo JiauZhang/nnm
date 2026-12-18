@@ -1,9 +1,3 @@
-"""ECAPA-TDNN speaker encoder from Qwen3-TTS (x-vector style embeddings).
-
-Consumes log-mel features [B, T, mel_dim] and returns [B, enc_dim]. All convs
-are channel-first [B, C, T] with "same" padding (reflect).
-"""
-
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -127,7 +121,6 @@ class Qwen3TTSSpeakerEncoder(nn.Module):
         self.fc = nn.Conv1d(config.enc_channels[-1] * 2, config.enc_dim, kernel_size=1, padding="same", padding_mode="reflect")
 
     def forward(self, mel):
-        """mel: [B, T, mel_dim] -> speaker embedding [B, enc_dim]."""
         hidden = mel.transpose(1, 2)
         collected = []
         for block in self.blocks:

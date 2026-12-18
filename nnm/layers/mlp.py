@@ -15,6 +15,22 @@ class MLP(nn.Module):
         return self.fc2(self.act(self.dropout(self.fc1(x))))
 
 
+class MLPStack(nn.Module):
+    def __init__(self, input_size, intermediate_size, output_size, num_layers, activation="relu"):
+        super().__init__()
+        self.num_layers = num_layers
+        hidden = [intermediate_size] * (num_layers - 1)
+        self.layers = nn.ModuleList(nn.Linear(n, k) for n, k in zip([input_size] + hidden, hidden + [output_size]))
+        self.activation = get_activation(activation)
+
+    def forward(self, hidden):
+        for index, layer in enumerate(self.layers):
+            hidden = layer(hidden)
+            if index < self.num_layers - 1:
+                hidden = self.activation(hidden)
+        return hidden
+
+
 class GatedMLP(nn.Module):
     def __init__(self, hidden_size, intermediate_size, bias=False, activation="silu"):
         super().__init__()

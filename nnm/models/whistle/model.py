@@ -27,9 +27,15 @@ class Whistle(PretrainedModel):
         self.decoder = DecoderStack(config)
         self.tokenizer = None
 
-    def _post_load(self, directory):
-        self.mel.fbank.data = torch.load(os.path.join(directory, "fbank.pt"), map_location="cpu")
-        self.tokenizer = WhistleTokenizer(os.path.join(directory, "tokenizer.json"))
+    def load_weights(self, reader, config):
+        super().load_weights(reader, config)
+        if reader.directory is not None:
+            fbank = reader.directory / "fbank.pt"
+            if fbank.exists():
+                self.mel.fbank.data = torch.load(fbank, map_location="cpu")
+            tokenizer = reader.directory / "tokenizer.json"
+            if tokenizer.exists():
+                self.tokenizer = WhistleTokenizer(str(tokenizer))
 
     @torch.no_grad()
     def embed(self, audio):
@@ -37,7 +43,6 @@ class Whistle(PretrainedModel):
 
     @torch.no_grad()
     def transcribe(self, audio, language=None, keywords=None, word_timestamps=False, beam=5, max_new_tokens=None):
-        """The engine's needle_transcribe: text, language, timing, and word times when asked."""
         started = time.perf_counter()
         samples = _samples(audio, self.config.sample_rate)
         result = {"text": "", "language": "", "ttft_ms": 0.0, "decode_tps": 0.0}
@@ -123,7 +128,6 @@ class Whistle(PretrainedModel):
         return best[1], first or time.perf_counter()
 
     def _align(self, memory, prompt, tokens, samples):
-        """Word spans: a monotonic partition of the encoder frames by cross-attention."""
         if not tokens:
             return []
         full = torch.cat([prompt, torch.tensor([tokens], dtype=torch.long, device=prompt.device)], dim=1)
@@ -163,14 +167,6 @@ class Whistle(PretrainedModel):
 
     @torch.no_grad()
     def stream(self, chunks, language=None, keywords=None, beam=5):
-        """Live transcription: one dict per chunk, then one for the tail when it ends.
-
-        Each dict carries the "text" and "words" committed by that chunk, the
-        unconfirmed "pending" tail, the "language", the seconds "received" and the
-        "pass_ms" it took. A word is committed once it ends before the previous
-        chunk, so about one chunk of audio stays pending; the tail is flushed on
-        the final call, which the engine signals with an empty chunk.
-        """
         rate = self.config.sample_rate
         buffered, committed, detected = [], [], language
         received = 0.0
@@ -206,7 +202,6 @@ class Whistle(PretrainedModel):
             }
 
     def _window(self, audio, beam, language, keywords):
-        """Decode one window of the stream and align its words to the frames."""
         if audio.numel() == 0 or not _has_speech(self.mel.levels(audio)):
             return [], []
         memory = self.embed(audio)
@@ -237,7 +232,6 @@ def _is_content(token, tokenizer):
 
 
 def _monotonic_spans(attention, count):
-    """Partition every encoder frame among `count` rows, left to right, maxing attention mass."""
     scores = attention.numpy().astype(np.float64)
     frames = scores.shape[1]
     if count == 0 or frames < count:
@@ -261,8 +255,6 @@ def _monotonic_spans(attention, count):
 
 
 class KeywordTrie:
-    """The engine's keyword biasing: a token trie that boosts the words it was asked to favour."""
-
     END = -1
 
     def __init__(self, keywords, tokenizer):
@@ -289,7 +281,6 @@ class KeywordTrie:
 
 
 def _has_speech(levels, threshold=5.0):
-    """The engine's gate: P99 - P10 of the per-frame level has to clear 5 dB."""
     ordered = levels.sort().values
     count = ordered.numel()
     return float(ordered[int((count - 1) * 0.99)] - ordered[int((count - 1) * 0.1)]) >= threshold

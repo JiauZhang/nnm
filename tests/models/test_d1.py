@@ -123,13 +123,6 @@ class TestD1:
         assert sum(p.numel() for p in vl.parameters()) == 128512
         assert sum(p.numel() for p in omni.parameters()) == sum(p.numel() for p in plain_omni.parameters())
 
-    def test_checkpoint_keys_strip_the_model_prefix(self, weight_config, weight_module):
-        for repo, model_class in (("d1-2B", D1VlModel), ("d1-Omni-2B", D1OmniModel)):
-            config = weight_config(repo)
-            model = model_class(vl_config() if model_class is D1VlModel else Config(**copy.deepcopy(OMNI_TINY)))
-            source = {f"model.{key}": None for key in model.state_dict()}
-            assert set(weight_module(repo).map_state_dict(source, config)) == set(model.state_dict())
-
     def test_matches_the_upstream_model(self, reference):
         model = D1VlModel(vl_config()).eval()
         state = {key[len("model.") :]: value for key, value in reference.state_dict().items() if not key.startswith("lm_head.")}

@@ -271,6 +271,7 @@ class FOVEstimator(PretrainedModel):
 
     def __init__(self, config, precision=torch.float32):
         super().__init__()
+        self.config = config
         hidden = config.hidden_size
         heads = config.num_attention_heads
         layers = config.num_hidden_layers
@@ -360,6 +361,7 @@ class FOVEstimator(PretrainedModel):
 class DepthPro2(PretrainedModel):
     def __init__(self, config, precision=torch.float32):
         super().__init__()
+        self.config = config
         self.encoder = MultiViewEncoder(config)
         self.decoder = DPTDecoder(config.dims_reassemble, config.dim_decoder)
         self.head = create_inverse_depth_head(self.decoder.dim_out)

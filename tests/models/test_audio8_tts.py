@@ -2,7 +2,7 @@ import torch
 from conippets.config import Config
 
 from nnm.cache import KVCache, MambaState
-from nnm.models.audio8_tts import Audio8TTS
+from nnm.models.audio8.tts import Audio8TTS
 
 
 def build_model():

@@ -2,11 +2,10 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from nnm.layers.conv import ConvNormAct
+from nnm.layers.conv import ConvNormAct, PaddleConv, same_padding
 from nnm.layers.se import SqueezeExcitation
 from nnm.pretrained import PretrainedModel
 
-from .conv import PaddleConv, same_padding
 from .pp_lcnet import PPLCNetV4
 
 
@@ -137,8 +136,6 @@ class PPOCRDBHead(nn.Module):
 
 
 class PPOCRV6DetRSEFPN(PretrainedModel):
-    module_name = "pp_ocrv6_det_rse_fpn"
-
     def __init__(self, config):
         super().__init__()
         self.config = config
@@ -151,8 +148,6 @@ class PPOCRV6DetRSEFPN(PretrainedModel):
 
 
 class PPOCRV6DetIntraclass(PretrainedModel):
-    module_name = "pp_ocrv6_det_intraclass"
-
     def __init__(self, config):
         super().__init__()
         self.config = config
