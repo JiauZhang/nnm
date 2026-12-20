@@ -1,33 +1,12 @@
-import math
-
 import torch
 from torch import nn
-from torch.nn import functional as F
 
 from nnm.layers.attention import RotarySelfAttention
+from nnm.layers.conv import CausalConv1d
+from nnm.layers.mlp import MLP
 from nnm.layers.rope import RoPE, rotary_inv_freq
 from nnm.layers.vq import EuclideanCodebook
 from nnm.pretrained import PretrainedModel
-
-
-class MimiConv1d(nn.Module):
-    def __init__(self, in_channels, out_channels, kernel_size, stride=1, dilation=1, bias=True, pad_mode="constant"):
-        super().__init__()
-        self.conv = nn.Conv1d(in_channels, out_channels, kernel_size, stride=stride, dilation=dilation, bias=bias)
-        self.pad_mode = pad_mode
-        self.stride = stride
-        effective_kernel = (kernel_size - 1) * dilation + 1
-        self.padding_total = effective_kernel - stride
-
-    def extra(self, length):
-        effective_kernel = self.padding_total + self.stride
-        frames = (length - effective_kernel + self.padding_total) / self.stride + 1
-        ideal = (math.ceil(frames) - 1) * self.stride + effective_kernel - self.padding_total
-        return ideal - length
-
-    def forward(self, hidden):
-        hidden = F.pad(hidden, (self.padding_total, self.extra(hidden.shape[-1])), mode=self.pad_mode)
-        return self.conv(hidden).contiguous()
 
 
 class ResnetBlock(nn.Module):
@@ -38,7 +17,7 @@ class ResnetBlock(nn.Module):
         for i, (kernel_size, dilation) in enumerate(zip(kernel_sizes, dilations)):
             in_chs = dim if i == 0 else hidden
             out_chs = dim if i == len(kernel_sizes) - 1 else hidden
-            block += [nn.ELU(), MimiConv1d(in_chs, out_chs, kernel_size, dilation=dilation)]
+            block += [nn.ELU(), CausalConv1d(in_chs, out_chs, kernel_size, dilation=dilation)]
         self.block = nn.ModuleList(block)
         self.shortcut = nn.Identity()
 
@@ -52,14 +31,14 @@ class ResnetBlock(nn.Module):
 class EncoderStack(nn.Module):
     def __init__(self, config):
         super().__init__()
-        model = [MimiConv1d(config.audio_channels, config.num_filters, config.kernel_size)]
+        model = [CausalConv1d(config.audio_channels, config.num_filters, config.kernel_size)]
         scaling = 1
         for ratio in reversed(config.upsampling_ratios):
             current = scaling * config.num_filters
             model += [ResnetBlock(current, [config.dilation_growth_rate**j, 1]) for j in range(config.num_residual_layers)]
-            model += [nn.ELU(), MimiConv1d(current, current * 2, ratio * 2, stride=ratio)]
+            model += [nn.ELU(), CausalConv1d(current, current * 2, ratio * 2, stride=ratio)]
             scaling *= 2
-        model += [nn.ELU(), MimiConv1d(scaling * config.num_filters, config.hidden_size, config.last_kernel_size)]
+        model += [nn.ELU(), CausalConv1d(scaling * config.num_filters, config.hidden_size, config.last_kernel_size)]
         self.layers = nn.ModuleList(model)
 
     def forward(self, audio):
@@ -92,21 +71,11 @@ class Scale(nn.Module):
         return self.scale * hidden
 
 
-class EncoderMLP(nn.Module):
-    def __init__(self, config):
-        super().__init__()
-        self.fc1 = nn.Linear(config.hidden_size, config.intermediate_size, bias=False)
-        self.fc2 = nn.Linear(config.intermediate_size, config.hidden_size, bias=False)
-
-    def forward(self, hidden):
-        return self.fc2(F.gelu(self.fc1(hidden)))
-
-
 class EncoderLayer(nn.Module):
     def __init__(self, config):
         super().__init__()
         self.self_attn = EncoderAttention(config)
-        self.mlp = EncoderMLP(config)
+        self.mlp = MLP(config.hidden_size, config.intermediate_size, "gelu", bias=False)
         self.input_layernorm = nn.LayerNorm(config.hidden_size, eps=config.norm_eps)
         self.post_attention_layernorm = nn.LayerNorm(config.hidden_size, eps=config.norm_eps)
         self.mlp_layer_scale = Scale(config.hidden_size, config.layer_scale_initial_scale)
@@ -169,7 +138,7 @@ class Qwen3TTSEncoder(PretrainedModel):
         self.config = config
         self.encoder = EncoderStack(config)
         self.encoder_transformer = EncoderTransformer(config)
-        self.downsample = MimiConv1d(
+        self.downsample = CausalConv1d(
             config.hidden_size, config.hidden_size, kernel_size=4, stride=2, bias=False, pad_mode="replicate"
         )
         self.quantizer = EncoderQuantizer(config)

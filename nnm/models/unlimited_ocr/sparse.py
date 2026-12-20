@@ -5,6 +5,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from nnm.layers.norm import rms_unit
 from nnm.layers.rope import apply_rope
 
 SCORE_NEG = -1.0e9
@@ -21,8 +22,7 @@ class PageIndexNorm(nn.Module):
     def forward(self, x):
         dtype = x.dtype
         x = torch.nan_to_num(x.float(), nan=0.0, posinf=0.0, neginf=0.0)
-        x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
-        x = x.clamp(-ACT_CLAMP, ACT_CLAMP)
+        x = rms_unit(x, self.eps).clamp(-ACT_CLAMP, ACT_CLAMP)
         out = (x * (1.0 + self.weight.float())).clamp(-ACT_CLAMP, ACT_CLAMP)
         return out.to(dtype)
 

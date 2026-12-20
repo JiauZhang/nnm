@@ -7,7 +7,9 @@ from nnm.pretrained import PretrainedModel
 from nnm.models.hgnet import HGNetV2
 from nnm.models.rtdetr.encoder import HybridEncoder
 from .decoder import LayoutDecoder
-from .hybrid import LayoutSinePosition, LayoutWarpHead
+from nnm.layers.vision.position import GridSinePosition
+
+from .hybrid import LayoutWarpHead
 
 
 def conv_norm(channels, out_channels, kernel_size=1, stride=1, padding=0):
@@ -53,7 +55,7 @@ class PPDocLayoutV4(PretrainedModel):
         self.backbone = HGNetV2(config.backbone_config)
         backbone_channels = self.backbone.out_channels
         self.encoder_input_proj = nn.ModuleList(conv_norm(channels, hidden) for channels in backbone_channels)
-        self.encoder = HybridEncoder(config, backbone_channels, LayoutSinePosition(config))
+        self.encoder = HybridEncoder(config, backbone_channels, GridSinePosition(config.encoder_hidden_dim))
         self.deform_head = LayoutWarpHead(config) if config.deform_pred else None
         self.enc_output = nn.Sequential(nn.Linear(hidden, hidden), nn.LayerNorm(hidden, eps=config.layer_norm_eps))
         self.enc_score_head = nn.Linear(hidden, config.num_labels)

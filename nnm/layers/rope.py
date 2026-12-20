@@ -28,6 +28,24 @@ def yarn_inv_freq(head_dim, base, factor, original_max_position, beta_fast=32, b
     return interpolation * ramp + extrapolation * (1 - ramp)
 
 
+def relative_position_bucket(relative, num_buckets, max_distance, *, bidirectional=True, positive_includes_zero=False):
+    offset = 0
+    if bidirectional:
+        num_buckets //= 2
+        offset = (relative >= 0 if positive_includes_zero else relative > 0).long() * num_buckets
+        relative = relative.abs()
+    else:
+        relative = -torch.min(relative, torch.zeros_like(relative))
+    max_exact = num_buckets // 2
+    large = (
+        max_exact
+        + (torch.log(relative.float() / max_exact) / math.log(max_distance / max_exact) * (num_buckets - max_exact)).long()
+    )
+    large = torch.min(large, torch.full_like(large, num_buckets - 1))
+    buckets = torch.where(relative < max_exact, relative, large)
+    return offset + buckets
+
+
 class RoPE(nn.Module):
     def __init__(self, inv_freq, scaling=1.0):
         super().__init__()

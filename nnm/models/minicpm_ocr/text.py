@@ -4,100 +4,10 @@ from functools import partial
 from torch import nn
 
 from nnm.layers.attention import RotarySelfAttention
+from nnm.layers.delta_rule import delta_chunked, delta_recurrent, l2norm
 from nnm.layers.mlp import GatedMLP
-from nnm.layers.norm import RMSNorm, ZCRMSNorm
+from nnm.layers.norm import RMSNormGated, ZCRMSNorm
 from nnm.layers.rope import RoPE, rotary_inv_freq
-
-
-class RMSNormGated(RMSNorm):
-    def forward(self, x, gate):
-        return (super().forward(x) * F.silu(gate.float())).to(x.dtype)
-
-
-def l2norm(x, eps=1e-6):
-    return x * torch.rsqrt((x * x).sum(dim=-1, keepdim=True) + eps)
-
-
-def chunk_gated_delta_rule(query, key, value, g, beta, *, chunk_size=64, initial_state=None, output_final_state=False):
-    dtype = query.dtype
-    batch, seq_len, _, key_head_dim = key.shape
-    num_value_heads, value_head_dim = value.shape[-2:]
-    state_shape = (batch, num_value_heads, key_head_dim, value_head_dim)
-
-    query, key, value, beta, g = [
-        tensor.transpose(1, 2).to(torch.float32, memory_format=torch.contiguous_format)
-        for tensor in (query, key, value, beta, g)
-    ]
-    query = l2norm(query)
-    key = l2norm(key)
-    query = query * query.shape[-1] ** -0.5
-
-    pad = (chunk_size - seq_len % chunk_size) % chunk_size
-    query, key, value = (F.pad(tensor, (0, 0, 0, pad)) for tensor in (query, key, value))
-    beta, g = (F.pad(tensor, (0, pad)) for tensor in (beta, g))
-
-    num_chunks = (seq_len + pad) // chunk_size
-    value_beta = value * beta.unsqueeze(-1)
-    key_beta = key * beta.unsqueeze(-1)
-    query, key, key_beta, value_beta = [
-        tensor.reshape(batch, -1, num_chunks, chunk_size, tensor.shape[-1]) for tensor in (query, key, key_beta, value_beta)
-    ]
-    g = g.reshape(batch, -1, num_chunks, chunk_size)
-
-    upper = torch.ones(chunk_size, chunk_size, dtype=torch.bool, device=query.device).triu(1)
-    cumulative = g.cumsum(dim=3)
-    pairwise = (cumulative.unsqueeze(4) - cumulative.unsqueeze(3)).masked_fill(upper, float("-inf")).exp()
-    ut_system = (key_beta @ key.transpose(-1, -2)) * pairwise
-    intra = (query @ key.transpose(-1, -2)) * pairwise
-    decayed_key_beta = key_beta * cumulative.exp().unsqueeze(-1)
-
-    new_values = torch.linalg.solve_triangular(ut_system, value_beta, upper=False, unitriangular=True)
-    key_cumdecay = torch.linalg.solve_triangular(ut_system, decayed_key_beta, upper=False, unitriangular=True)
-
-    state = torch.zeros(state_shape, dtype=torch.float32, device=query.device) if initial_state is None else initial_state
-    output = torch.zeros_like(new_values)
-    query = query * cumulative.exp().unsqueeze(-1)
-    key = key * (cumulative[..., -1:] - cumulative).exp().unsqueeze(-1)
-    chunk_decay = cumulative[..., -1].exp().unsqueeze(-1).unsqueeze(-1)
-
-    for index in range(num_chunks):
-        updated_values = new_values[:, :, index] - key_cumdecay[:, :, index] @ state
-        output[:, :, index] = query[:, :, index] @ state + intra[:, :, index] @ updated_values
-        state = state * chunk_decay[:, :, index] + key[:, :, index].transpose(-1, -2) @ updated_values
-
-    output = output.reshape(batch, num_value_heads, seq_len + pad, value_head_dim)[:, :, :seq_len]
-    output = output.transpose(1, 2).to(dtype, memory_format=torch.contiguous_format)
-    return output, (state if output_final_state else None)
-
-
-def recurrent_gated_delta_rule(query, key, value, g, beta, *, initial_state=None, output_final_state=False):
-    dtype = query.dtype
-    batch, seq_len, _, key_head_dim = key.shape
-    num_value_heads, value_head_dim = value.shape[-2:]
-
-    query, key, value, beta, g = [
-        tensor.transpose(1, 2).to(torch.float32, memory_format=torch.contiguous_format)
-        for tensor in (query, key, value, beta, g)
-    ]
-    query = l2norm(query)
-    key = l2norm(key)
-    query = query * query.shape[-1] ** -0.5
-
-    if initial_state is None:
-        state = torch.zeros((batch, num_value_heads, key_head_dim, value_head_dim), dtype=torch.float32, device=query.device)
-    else:
-        state = initial_state
-    output = torch.zeros_like(value)
-
-    for index in range(seq_len):
-        state = state * g[:, :, index].exp().unsqueeze(-1).unsqueeze(-1)
-        memory = (state * key[:, :, index].unsqueeze(-1)).sum(dim=-2)
-        delta = (value[:, :, index] - memory) * beta[:, :, index].unsqueeze(-1)
-        state = state + key[:, :, index].unsqueeze(-1) * delta.unsqueeze(-2)
-        output[:, :, index] = (state * query[:, :, index].unsqueeze(-1)).sum(dim=-2)
-
-    output = output.transpose(1, 2).contiguous().to(dtype)
-    return output, (state if output_final_state else None)
 
 
 class GatedDeltaNet(nn.Module):
@@ -147,22 +57,20 @@ class GatedDeltaNet(nn.Module):
             query = query.repeat_interleave(ratio, dim=2)
             key = key.repeat_interleave(ratio, dim=2)
 
+        query = l2norm(query) * (self.key_head_dim**-0.5)
+        key = l2norm(key)
         beta = beta_input.sigmoid()
-        g = -self.A_log.float().exp() * F.softplus(alpha_input.float() + self.dt_bias)
+        decay = (-self.A_log.float().exp() * F.softplus(alpha_input.float() + self.dt_bias)).exp()
         initial_state = cache.recurrent_state if cache is not None else None
 
         if cache is not None and initial_state is not None and seq_len == 1:
-            output, state = recurrent_gated_delta_rule(
-                query, key, value, g, beta, initial_state=initial_state, output_final_state=True
-            )
+            output, state = delta_recurrent(query, key, value, beta, decay, state=initial_state)
         else:
-            output, state = chunk_gated_delta_rule(
-                query, key, value, g, beta, initial_state=initial_state, output_final_state=cache is not None
-            )
+            output, state = delta_chunked(query, key, value, beta, decay, chunk_size=64, state=initial_state)
         if cache is not None:
             cache.update_recurrent(state)
 
-        output = output.reshape(-1, self.value_head_dim)
+        output = output.to(x.dtype).reshape(-1, self.value_head_dim)
         output = self.norm(output, z.reshape(-1, self.value_head_dim))
         return self.out_proj(output.reshape(batch, seq_len, -1))
 

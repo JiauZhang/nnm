@@ -4,6 +4,8 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from nnm.layers.sinusoidal import sinusoidal_embedding
+
 
 def resize_abs_pos(abs_pos, size, mode="bicubic", antialias=True):
     dtype = abs_pos.dtype
@@ -74,3 +76,18 @@ class DetrSinePositionEmbedding(nn.Module):
         pos_x = torch.stack((pos_x[..., 0::2].sin(), pos_x[..., 1::2].cos()), dim=-1).flatten(-2)
         pos_y = torch.stack((pos_y[..., 0::2].sin(), pos_y[..., 1::2].cos()), dim=-1).flatten(-2)
         return torch.cat((pos_y, pos_x), dim=-1).permute(0, 3, 1, 2)
+
+
+class GridSinePosition(nn.Module):
+    def __init__(self, embedding_dim, temperature=10000.0):
+        super().__init__()
+        self.half = embedding_dim // 2
+        self.temperature = temperature
+
+    def forward(self, hidden, height, width):
+        device = hidden.device
+        rows = torch.arange(height, device=device, dtype=torch.float32).view(-1, 1).expand(height, width).flatten()
+        cols = torch.arange(width, device=device, dtype=torch.float32).view(1, -1).expand(height, width).flatten()
+        emb_rows = sinusoidal_embedding(rows, self.half, self.temperature, denominator=self.half // 2)
+        emb_cols = sinusoidal_embedding(cols, self.half, self.temperature, denominator=self.half // 2)
+        return torch.cat([emb_rows, emb_cols], dim=-1).unsqueeze(0).to(hidden.dtype)

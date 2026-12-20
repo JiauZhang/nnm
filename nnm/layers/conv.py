@@ -175,12 +175,13 @@ class ShortConv(nn.Module):
 
 
 class CausalConv1d(nn.Module):
-    def __init__(self, in_channels, out_channels, kernel_size, dilation=1, stride=1, groups=1, bias=True):
+    def __init__(self, in_channels, out_channels, kernel_size, dilation=1, stride=1, groups=1, bias=True, pad_mode="constant"):
         super().__init__()
         self.conv = nn.Conv1d(
             in_channels, out_channels, kernel_size, stride=stride, dilation=dilation, groups=groups, bias=bias
         )
         self.stride = stride
+        self.pad_mode = pad_mode
         self.kernel_size = (kernel_size - 1) * dilation + 1
         self.padding = self.kernel_size - self.stride
 
@@ -190,7 +191,11 @@ class CausalConv1d(nn.Module):
         return ideal - length
 
     def forward(self, hidden):
-        hidden = F.pad(hidden, (self.padding, self.extra_padding(hidden.shape[-1])), mode="constant", value=0)
+        extra = (self.padding, self.extra_padding(hidden.shape[-1]))
+        if self.pad_mode == "constant":
+            hidden = F.pad(hidden, extra, value=0)
+        else:
+            hidden = F.pad(hidden, extra, mode=self.pad_mode)
         return self.conv(hidden).contiguous()
 
     def apply_weight_norm(self):

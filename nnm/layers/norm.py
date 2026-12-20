@@ -74,3 +74,18 @@ class ZCRMSNorm(nn.Module):
     def forward(self, x):
         hidden = rms_unit(x.float(), self.eps)
         return ((1.0 + self.scale.float()) * hidden).type_as(x)
+
+
+class RMSNormGated(RMSNorm):
+    def __init__(self, dim, eps=1e-6, activation="silu"):
+        super().__init__(dim, eps=eps)
+        self.activation = activation
+
+    def forward(self, x, gate):
+        hidden = super().forward(x.float())
+        gate = gate.float()
+        if self.activation == "silu":
+            hidden = hidden * F.silu(gate)
+        else:
+            hidden = hidden * torch.sigmoid(gate)
+        return hidden.to(x.dtype)

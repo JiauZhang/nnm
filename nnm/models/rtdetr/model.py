@@ -5,7 +5,7 @@ from torch import nn
 
 from nnm.layers.conv import ConvNormAct
 from nnm.layers.mlp import MLPStack
-from nnm.layers.sinusoidal import sinusoidal_embedding
+from nnm.layers.vision.position import GridSinePosition
 from nnm.models.hgnet import HGNetV2
 from nnm.models.presnet import PResNet
 from nnm.pretrained import PretrainedModel
@@ -13,22 +13,6 @@ from nnm.pretrained import PretrainedModel
 from .decoder import Decoder
 from .denoising import build_denoising_queries
 from .encoder import HybridEncoder
-
-
-class RTDetrSinePosition(nn.Module):
-    def __init__(self, embedding_dim, temperature=10000.0):
-        super().__init__()
-        self.pos_dim = embedding_dim // 4
-        self.temperature = temperature
-
-    def forward(self, hidden, height, width):
-        device = hidden.device
-        grid_h = torch.arange(height, device=device, dtype=torch.float32)
-        grid_w = torch.arange(width, device=device, dtype=torch.float32)
-        grid_h, grid_w = torch.meshgrid(grid_h, grid_w, indexing="ij")
-        emb_h = sinusoidal_embedding(grid_h.flatten(), 2 * self.pos_dim, self.temperature, denominator=self.pos_dim)
-        emb_w = sinusoidal_embedding(grid_w.flatten(), 2 * self.pos_dim, self.temperature, denominator=self.pos_dim)
-        return torch.cat([emb_h, emb_w], dim=1).unsqueeze(0).to(hidden.dtype)
 
 
 def build_anchors(spatial_shapes, device, dtype, grid_size=0.05):
@@ -115,7 +99,7 @@ class RTDetr(PretrainedModel):
             ConvNormAct(ch, config.encoder_hidden_dim, 1, padding=0, activation=None) for ch in channels
         )
         self.encoder = HybridEncoder(
-            config, channels, RTDetrSinePosition(config.encoder_hidden_dim, config.positional_encoding_temperature)
+            config, channels, GridSinePosition(config.encoder_hidden_dim, config.positional_encoding_temperature)
         )
         self.decoder_input_proj = nn.ModuleList(
             ConvNormAct(config.encoder_hidden_dim, hidden, 1, padding=0, activation=None) for _ in channels

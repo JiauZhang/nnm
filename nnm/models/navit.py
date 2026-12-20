@@ -6,7 +6,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from nnm.layers.attention import RotarySelfAttention
-from nnm.layers.rope import RoPE2D
+from nnm.layers.rope import RoPE2D, rotary_inv_freq
 from nnm.layers.mlp import MLP
 from nnm.layers.transformer import TransformerBlock
 from nnm.layers.vision.position import merge_position_ids, resize_abs_pos
@@ -167,7 +167,7 @@ class NaViTEncoder(nn.Module):
         self.spatial_merge_unit = self.hidden_stride**2
         self.fullatt_block_indexes = self._parse_block_indexes(config.fullatt_block_indexes)
         spatial_dim = config.hidden_size // config.num_attention_heads // 2
-        inv_freq = 1.0 / (10000.0 ** (torch.arange(0, spatial_dim, 2, dtype=torch.float) / spatial_dim))
+        inv_freq = rotary_inv_freq(spatial_dim, 10000.0)
         self.rotary_pos_emb = RoPE2D([inv_freq, inv_freq.clone()])
         self.layers = nn.ModuleList(
             [

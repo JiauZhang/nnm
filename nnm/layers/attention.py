@@ -18,6 +18,7 @@ def causal_attention(
     scale=None,
     dropout_p=0.0,
     causal=True,
+    logit_softcap=None,
 ):
     query_length = query.shape[-2]
     if cache is not None:
@@ -71,6 +72,27 @@ def causal_attention(
             causal=causal,
         )
         is_causal = False
+
+    if logit_softcap is not None:
+        if query.shape[1] != key.shape[1]:
+            repeat = query.shape[1] // key.shape[1]
+            key = key.repeat_interleave(repeat, dim=1)
+            value = value.repeat_interleave(repeat, dim=1)
+        scores = torch.matmul(query.float(), key.float().transpose(-1, -2))
+        scores = scores * (query.shape[-1] ** -0.5 if scale is None else scale)
+        scores = torch.tanh(scores / logit_softcap) * logit_softcap
+        if mask is not None:
+            if mask.dtype == torch.bool:
+                mask = torch.where(mask, 0.0, torch.finfo(scores.dtype).min)
+            scores = scores + mask
+        if is_causal:
+            causal_mask = torch.ones(query.shape[-2], key.shape[-2], device=query.device, dtype=torch.bool).tril(
+                diagonal=key.shape[-2] - query.shape[-2]
+            )
+            scores = scores.masked_fill(~causal_mask, torch.finfo(scores.dtype).min)
+        weights = scores.softmax(dim=-1).to(query.dtype)
+        output = torch.matmul(weights, value)
+        return output.transpose(1, 2).flatten(2)
 
     output = scaled_dot_product_attention(
         query,
@@ -147,6 +169,7 @@ class SelfAttention(nn.Module):
         sliding_window=None,
         causal=True,
         scale=None,
+        logit_softcap=None,
     ):
         super().__init__()
         self.hidden_size = hidden_size
@@ -157,6 +180,7 @@ class SelfAttention(nn.Module):
         self.scaling = self.head_dim**-0.5 if scale is None else scale
         self.sliding_window = sliding_window
         self.causal = causal
+        self.logit_softcap = logit_softcap
 
         q_bias, k_bias, v_bias = split_qkv_bias(qkv_bias)
         self.q_proj = nn.Linear(hidden_size, num_heads * self.head_dim, bias=q_bias)
@@ -192,6 +216,8 @@ class SelfAttention(nn.Module):
 
     def attend_heads(self, query, key, value, *, cache=None, attn_mask=None, lengths=None):
         if lengths is not None:
+            if self.logit_softcap is not None:
+                raise ValueError("logit_softcap does not support ragged lengths")
             return ragged_attention(query, key, value, lengths, scale=self.scaling, enable_gqa=True, causal=self.causal)
         if attn_mask is not None and attn_mask.dtype == torch.bool:
             attn_mask = torch.where(attn_mask, 0.0, float("-inf"))
@@ -206,6 +232,7 @@ class SelfAttention(nn.Module):
             sliding_window=self.sliding_window,
             scale=self.scaling,
             causal=self.causal,
+            logit_softcap=self.logit_softcap,
         )
 
     def forward_heads(self, x, qk_pos=None, cache=None, attn_mask=None, lengths=None):

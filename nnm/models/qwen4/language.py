@@ -7,28 +7,9 @@ from torch import nn
 from nnm.layers.delta_rule import delta_chunked, delta_recurrent, l2norm
 from nnm.layers.mlp import GatedMLP
 from nnm.layers.moe import dispatch_experts
-from nnm.layers.norm import RMSNorm
+from nnm.layers.norm import RMSNorm, RMSNormGated
 from nnm.layers.rope import apply_rope, rotary_inv_freq
 from nnm.pretrained import PretrainedModel
-
-
-class Qwen4RMSNormGated(nn.Module):
-    def __init__(self, hidden_size, eps=1e-6, activation="silu"):
-        super().__init__()
-        self.weight = nn.Parameter(torch.ones(hidden_size))
-        self.variance_epsilon = eps
-        self.activation = activation
-
-    def forward(self, hidden, gate):
-        dtype = hidden.dtype
-        hidden = hidden.float()
-        hidden = hidden * torch.rsqrt(hidden.pow(2).mean(-1, keepdim=True) + self.variance_epsilon)
-        hidden = self.weight * hidden.to(dtype)
-        if self.activation == "silu":
-            hidden = hidden * F.silu(gate.float())
-        else:
-            hidden = hidden * torch.sigmoid(gate.float())
-        return hidden.to(dtype)
 
 
 SPLITMIX_GAMMA = 11400714819323198485
@@ -272,7 +253,7 @@ class Qwen4GatedDeltaNet(nn.Module):
         self.conv1d = nn.Conv1d(conv_dim, conv_dim, self.conv_kernel_size, groups=conv_dim, bias=False)
         self.dt_bias = nn.Parameter(torch.ones(self.num_v_heads))
         self.A_log = nn.Parameter(torch.zeros(self.num_v_heads))
-        self.norm = Qwen4RMSNormGated(self.head_v_dim, eps=config.rms_norm_eps)
+        self.norm = RMSNormGated(self.head_v_dim, eps=config.rms_norm_eps)
         self.out_proj = nn.Linear(self.value_dim, config.hidden_size, bias=False)
         self.in_proj_qkv = nn.Linear(config.hidden_size, conv_dim, bias=False)
         self.in_proj_z = nn.Linear(config.hidden_size, self.value_dim, bias=False)

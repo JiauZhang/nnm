@@ -3,6 +3,8 @@ import math
 import torch
 from torch import nn
 
+from nnm.layers.rope import relative_position_bucket
+
 from .blocks import AdaLayerNorm
 
 
@@ -21,17 +23,9 @@ class RelativePositionBias(nn.Module):
 
     @staticmethod
     def _relative_position_bucket(relative_position, num_buckets, max_distance):
-        num_buckets //= 2
-        ret = (relative_position >= 0).to(torch.long) * num_buckets
-        n = torch.abs(relative_position)
-        max_exact = num_buckets // 2
-        is_small = n < max_exact
-        val_if_large = (
-            max_exact
-            + (torch.log(n.float() / max_exact) / math.log(max_distance / max_exact) * (num_buckets - max_exact)).long()
+        return relative_position_bucket(
+            relative_position, num_buckets, max_distance, bidirectional=True, positive_includes_zero=True
         )
-        val_if_large = torch.min(val_if_large, torch.full_like(val_if_large, num_buckets - 1))
-        return ret + torch.where(is_small, n, val_if_large)
 
     def forward(self, num_queries, num_keys):
         device = self.relative_attention_bias.weight.device

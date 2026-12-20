@@ -1,10 +1,9 @@
-import math
-
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from nnm.layers.norm import RMSNorm
+from nnm.layers.rope import relative_position_bucket
 from nnm.pretrained import PretrainedModel
 
 
@@ -18,21 +17,7 @@ class UmT5RelativeEmbedding(nn.Module):
         self.embedding = nn.Embedding(num_buckets, num_heads)
 
     def _bucket(self, relative):
-        buckets = self.num_buckets
-        if self.bidirectional:
-            buckets = buckets // 2
-            offset = (relative > 0).long() * buckets
-            relative = relative.abs()
-        else:
-            offset = torch.zeros_like(relative)
-            relative = -torch.min(relative, torch.zeros_like(relative))
-        max_exact = buckets // 2
-        large = (
-            max_exact
-            + (torch.log(relative.float() / max_exact) / math.log(self.max_distance / max_exact) * (buckets - max_exact)).long()
-        )
-        large = torch.min(large, torch.full_like(large, buckets - 1))
-        return offset + torch.where(relative < max_exact, relative, large)
+        return relative_position_bucket(relative, self.num_buckets, self.max_distance, bidirectional=self.bidirectional)
 
     def forward(self, query_length, key_length):
         device = self.embedding.weight.device

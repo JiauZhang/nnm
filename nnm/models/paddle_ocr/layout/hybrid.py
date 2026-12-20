@@ -2,26 +2,6 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from nnm.layers.sinusoidal import sinusoidal_embedding
-
-
-class LayoutSinePosition(nn.Module):
-    def __init__(self, config):
-        super().__init__()
-        self.hidden_size = config.encoder_hidden_dim
-
-    def forward(self, hidden, height, width):
-        rows = torch.arange(height, device=hidden.device).view(-1, 1).expand(height, width).flatten()
-        cols = torch.arange(width, device=hidden.device).view(1, -1).expand(height, width).flatten()
-        half = self.hidden_size // 2
-        return torch.cat(
-            [
-                sinusoidal_embedding(rows, half, denominator=half // 2),
-                sinusoidal_embedding(cols, half, denominator=half // 2),
-            ],
-            dim=-1,
-        )[None].to(hidden.dtype)
-
 
 class LayoutWarpHead(nn.Module):
     def __init__(self, config):

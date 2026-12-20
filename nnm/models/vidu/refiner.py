@@ -4,7 +4,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from nnm.layers.norm import RMSNorm
+from nnm.layers.norm import RMSNorm, rms_unit
 from nnm.models.vidu.layers import (
     AdaLN,
     FinalLayer,
@@ -20,8 +20,7 @@ from nnm.pretrained import PretrainedModel
 
 
 def refiner_affine(hidden, modulation, residual=None):
-    value = hidden.float()
-    normalized = value * torch.rsqrt(value.square().mean(dim=-1, keepdim=True) + 1e-6)
+    normalized = rms_unit(hidden.float(), 1e-6)
     output = (normalized * modulation).to(hidden.dtype)
     if residual is not None:
         output = (residual + output.float()).to(hidden.dtype)

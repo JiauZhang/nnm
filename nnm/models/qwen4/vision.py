@@ -2,38 +2,30 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from nnm.layers.rope import apply_rope_pairwise
+from nnm.layers.attention import ragged_attention
+from nnm.layers.grid import PatchEmbed3D
+from nnm.layers.rope import RoPE2D, apply_rope_pairwise, rotary_inv_freq
 from nnm.layers.vision.position import merge_position_ids
 
 
-class Qwen4VisionPatchEmbed(nn.Module):
+class Qwen4VisionPatchEmbed(PatchEmbed3D):
     def __init__(self, config):
-        super().__init__()
+        kernel = (config.temporal_patch_size, config.patch_size, config.patch_size)
+        super().__init__(
+            in_channels=config.in_channels,
+            embed_dim=config.hidden_size,
+            kernel_size=kernel,
+            stride=kernel,
+            bias=True,
+        )
         self.patch_size = config.patch_size
         self.temporal_patch_size = config.temporal_patch_size
         self.in_channels = config.in_channels
-        self.embed_dim = config.hidden_size
-        kernel = (self.temporal_patch_size, self.patch_size, self.patch_size)
-        self.proj = nn.Conv3d(self.in_channels, self.embed_dim, kernel, stride=kernel, bias=True)
 
     def forward(self, hidden):
-        target = self.proj.weight.dtype
         hidden = hidden.view(-1, self.in_channels, self.temporal_patch_size, self.patch_size, self.patch_size)
-        return self.proj(hidden.to(target)).view(-1, self.embed_dim)
-
-
-class Qwen4VisionRotary(nn.Module):
-    def __init__(self, config):
-        super().__init__()
-        head_dim = config.hidden_size // config.num_heads
-        spatial = head_dim // 2
-        self.inv_freq = 1.0 / (10000.0 ** (torch.arange(0, spatial, 2, dtype=torch.float) / spatial))
-
-    def forward(self, positions):
-        freqs = positions[..., None].float() * self.inv_freq
-        cos = freqs.cos().flatten(1)
-        sin = freqs.sin().flatten(1)
-        return torch.cat([cos, cos], dim=-1), torch.cat([sin, sin], dim=-1)
+        output, _ = super().forward(hidden.to(self.proj.weight.dtype))
+        return output.reshape(-1, output.shape[-1])
 
 
 class Qwen4VisionAttention(nn.Module):
@@ -50,16 +42,7 @@ class Qwen4VisionAttention(nn.Module):
         query, key, value = self.qkv(hidden).view(total, 3, self.num_heads, -1).permute(1, 0, 2, 3).unbind(0)
         query = apply_rope_pairwise(query, cos, sin, dim=1)
         key = apply_rope_pairwise(key, cos, sin, dim=1)
-        output = torch.empty_like(query)
-        start = 0
-        for length in lengths.tolist():
-            q = query[start : start + length].transpose(0, 1)[None]
-            k = key[start : start + length].transpose(0, 1)[None]
-            v = value[start : start + length].transpose(0, 1)[None]
-            attended = F.scaled_dot_product_attention(q, k, v, scale=self.scale).transpose(1, 2)[0]
-            output[start : start + length] = attended
-            start += length
-        return self.proj(output.flatten(1))
+        return self.proj(ragged_attention(query, key, value, lengths, scale=self.scale))
 
 
 class Qwen4VisionMLP(nn.Module):
@@ -104,7 +87,9 @@ class Qwen4VisionModel(nn.Module):
         self.patch_embed = Qwen4VisionPatchEmbed(config)
         self.pos_embed = nn.Embedding(config.num_position_embeddings, config.hidden_size)
         self.grid_per_side = int(config.num_position_embeddings**0.5)
-        self.rotary = Qwen4VisionRotary(config)
+        spatial = config.hidden_size // config.num_heads // 2
+        inv_freq = rotary_inv_freq(spatial, 10000.0)
+        self.rotary = RoPE2D([inv_freq, inv_freq])
         self.blocks = nn.ModuleList([Qwen4VisionBlock(config) for _ in range(config.depth)])
         self.merger = Qwen4VisionMerger(config)
 
