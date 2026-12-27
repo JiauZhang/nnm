@@ -166,10 +166,12 @@ class SelfAttention(nn.Module):
         o_bias=False,
         qk_norm=False,
         norm_layer=None,
+        v_norm_layer=None,
         sliding_window=None,
         causal=True,
         scale=None,
         logit_softcap=None,
+        attention_dropout=0.0,
     ):
         super().__init__()
         self.hidden_size = hidden_size
@@ -181,6 +183,7 @@ class SelfAttention(nn.Module):
         self.sliding_window = sliding_window
         self.causal = causal
         self.logit_softcap = logit_softcap
+        self.attention_dropout = attention_dropout
 
         q_bias, k_bias, v_bias = split_qkv_bias(qkv_bias)
         self.q_proj = nn.Linear(hidden_size, num_heads * self.head_dim, bias=q_bias)
@@ -192,6 +195,7 @@ class SelfAttention(nn.Module):
             raise ValueError("qk_norm requires norm_layer")
         self.q_norm = norm_layer(self.head_dim) if qk_norm else None
         self.k_norm = norm_layer(self.head_dim) if qk_norm else None
+        self.v_norm = v_norm_layer(self.head_dim) if v_norm_layer is not None else None
 
     def project(self, x, query_pos=None, key_pos=None):
         query_input = x if query_pos is None else x + query_pos
@@ -205,6 +209,7 @@ class SelfAttention(nn.Module):
         value = value.view(batch, seq_len, self.num_kv_heads, self.v_head_dim)
         query = self.q_norm(query) if self.q_norm is not None else query
         key = self.k_norm(key) if self.k_norm is not None else key
+        value = self.v_norm(value) if self.v_norm is not None else value
 
         if lengths is not None:
             return (
@@ -231,6 +236,7 @@ class SelfAttention(nn.Module):
             attn_mask=attn_mask,
             sliding_window=self.sliding_window,
             scale=self.scaling,
+            dropout_p=self.attention_dropout if self.training else 0.0,
             causal=self.causal,
             logit_softcap=self.logit_softcap,
         )
